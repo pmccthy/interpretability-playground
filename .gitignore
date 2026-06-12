@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+interp/
+projects/*/data/
+projects/*/results/
+*.npz
+.DS_Store
+*.egg-info/

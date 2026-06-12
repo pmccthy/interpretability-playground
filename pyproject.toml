@@ -1,0 +1,8 @@
+[project]
+name = "interpretability-playground"
+version = "0.1.0"
+description = "Playground for interpretability research projects on LLMs"
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+include = ["interplib*", "projects*"]

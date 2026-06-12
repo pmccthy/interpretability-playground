@@ -1,0 +1,45 @@
+#!/usr/bin/env python
+"""Probe analyses + plots -> <project>/results/"""
+
+import argparse
+from pathlib import Path
+
+import pandas as pd
+
+from interplib.activations import load_activations
+from projects.value_coding.analysis import run_layerwise
+from projects.value_coding.plots import plot_accuracy_by_layer, plot_angle_by_layer
+
+PROJ = Path(__file__).resolve().parents[1]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dataset", default=str(PROJ / "data" / "dataset.csv"))
+    ap.add_argument("--activations", default=str(PROJ / "data" / "activations.npz"))
+    ap.add_argument("--out-dir", default=str(PROJ / "results"))
+    ap.add_argument("--C", type=float, default=1.0, help="probe inverse reg.")
+    args = ap.parse_args()
+
+    meta = pd.read_csv(args.dataset)
+    acts, model_name = load_activations(args.activations)
+    print(f"Activations {acts.shape} from {model_name}")
+
+    results = run_layerwise(acts, meta, C=args.C)
+    out = Path(args.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    results.to_csv(out / "probe_results.csv", index=False)
+
+    plot_accuracy_by_layer(results, str(out / "accuracy_by_layer.png"))
+    plot_angle_by_layer(results, str(out / "angle_by_layer.png"))
+
+    # console summary: last-third-of-network averages
+    n_layers = acts.shape[1]
+    late = results[results["layer"] >= 2 * n_layers // 3]
+    print("\nMean over late layers:")
+    print(late.groupby("metric")["value"].mean().round(3))
+    print(f"\nWrote results to {out}/")
+
+
+if __name__ == "__main__":
+    main()
