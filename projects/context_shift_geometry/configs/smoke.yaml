@@ -11,3 +11,11 @@ validation:
   lexical_n_permutations: 20
 
 tokenizer: null
+
+# A 0.5B model (~1 GB, ungated) to test the whole pipeline in a few minutes.
+models:
+  - qwen2.5-0.5b-it
+
+extraction:
+  batch_size: 8
+  store_dtype: float16

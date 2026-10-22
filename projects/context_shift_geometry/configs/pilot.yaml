@@ -17,3 +17,17 @@ validation:
 # Tokenizer for the ±3-token checks. Leave null to count words until the
 # models are downloaded, then set e.g. meta-llama/Llama-3.1-8B-Instruct.
 tokenizer: null
+
+# Models, run one at a time (registry keys from interplib/models.py).
+# Llama is listed last so the others run while its access is pending.
+models:
+  - qwen2.5-7b-it
+  - gemma-2-9b-it
+  - llama-3.1-8b-it
+
+extraction:
+  batch_size: 16       # halved automatically on out-of-memory
+  dtype: null          # null = model default (bfloat16)
+  store_dtype: float16
+  device: null         # null = auto (mps on your Mac)
+  evict_after: false   # true deletes each model from the HF cache once done

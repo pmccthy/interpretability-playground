@@ -11,11 +11,26 @@ infrastructure lives in `interplib/`.
 interplib/              shared tooling
   activations.py        model loading (TransformerLens) + per-layer
                         residual caching at the final token
+  models.py             HF model registry (pinned revisions), download,
+                        loading in bf16 on cuda/mps/cpu
+  chat.py               chat-template rendering + token positions
+                        (end of user message, start of reply)
+  extraction.py         residual stream at chosen positions, every layer,
+                        via block hooks (plain HF, right-padded batches)
+  store.py              resumable on-disk activation store (memmap)
   probes.py             linear-probe utilities: CV accuracy, transfer
                         accuracy, decoder weights, angles
+  geometry.py           CCGP, parallelism score, shattering dimensionality
+  tests/                pytest interplib/tests (no downloads needed)
 projects/
   value_coding/         conjunctive vs factorised value coding (see its README)
+  context_shift_geometry/  Design A (truth/deception version): factorial
+                        prompt set -> activations -> geometry (see its README)
 ```
+
+For chat models, prefer `models` + `chat` + `extraction` + `store`. They
+apply the chat template and system prompt, which the TransformerLens path
+in `activations.py` does not.
 
 ## Environment (shared by all projects)
 

@@ -26,30 +26,66 @@ them later without touching the rest of the pipeline.
 
 ## Pipeline
 
-| Step | Status |
-|---|---|
-| 1. Build and validate the prompt set | **done** |
-| 2. Download models | next |
-| 3. Extract activations at `t_inst` / `t_post`, all layers | next (shared code in `interplib`) |
-| 4. Geometry metrics (CCGP matrix, PS, §9b decomposition, nulls) | planned |
-| 5. Plots | planned |
+| Step | Script | Status |
+|---|---|---|
+| 1. Build and validate the prompt set | `01_build_prompts.py` | done |
+| 2. Download models, pin revisions in `models.lock.json` | `02_download_models.py` | done |
+| 3. Activations at `t_inst` / `t_post`, every layer | `03_extract_activations.py` | done |
+| 4. Geometry metrics (CCGP matrix, PS, §9b decomposition, nulls) | | planned |
+| 5. Plots | | planned |
 
 ## Run
 
-From the repo root, with the repo venv active (see the root README):
+From the repo root, with the repo venv active (see the root README).
+Everything at once:
 
 ```bash
-python projects/context_shift_geometry/scripts/01_build_prompts.py --config projects/context_shift_geometry/configs/pilot.yaml
-pytest projects/context_shift_geometry/tests
+python projects/context_shift_geometry/scripts/run_pipeline.py --config projects/context_shift_geometry/configs/pilot.yaml
 ```
 
-Outputs go to `data/prompts/<config>/` (gitignored):
-`prompts.jsonl`, `validation_report.md`, `manifest.json`.
+Every stage is safe to rerun. Finished work is skipped, an interrupted
+extraction resumes, and a gated model you can't access yet is skipped
+with a message, so run the same command again once access comes
+through. `--stages build download extract` and `--models <key> ...` pick
+subsets; each stage also has its own script with `--help`.
 
-`configs/smoke.yaml` (4 topics) is for quick pipeline tests;
-`configs/full.yaml` is the 120-topic run. Topics are already selected and
-committed in `materials/truth_topics.csv`; rerun
-`scripts/00_select_topics.py` only to change them.
+Try `configs/smoke.yaml` first: 4 topics on Qwen2.5-0.5B-Instruct
+(~1 GB, ungated). It runs the whole pipeline in a few minutes.
+
+Tests (no downloads needed):
+
+```bash
+pytest interplib/tests projects/context_shift_geometry/tests
+```
+
+### Outputs (all under `data/`, gitignored)
+
+- `prompts/<config>/`: `prompts.jsonl`, `validation_report.md`, `manifest.json`
+- `activations/<config>/<model>/`:
+  - `acts.npy`: `[prompt, layer, position, d_model]` float16,
+    memory-mapped. Position 0 = `t_inst`, 1 = `t_post`. Layer i = the
+    output of decoder block i (the residual stream, before the final norm).
+  - `index.csv`: one row per prompt in the same order as
+    `prompts.jsonl`, with token counts, positions and the decoded token
+    at each position. Worth a look to confirm `t_inst` is the end of the
+    user message.
+  - `meta.json`: model id and pinned revision, dtype, system-prompt
+    mode, prompt-set hash, git commit, library versions.
+
+Read them with `interplib.store.load_store(path)`.
+
+### Models (`configs/pilot.yaml`)
+
+Qwen2.5-7B-Instruct, Gemma-2-9B-IT and Llama-3.1-8B-Instruct, run one at
+a time in bf16 on MPS (about 16-19 GB each; fine on a 36 GB Mac). Batch
+size starts at 16 and halves automatically on out-of-memory. Total
+download is about 50 GB; set `evict_after: true` to delete each model
+once its activations are saved.
+
+Gemma-2's chat template has no system role, so for Gemma the system
+prompt (the eval cue) goes at the start of the user turn. This is
+recorded as `system_mode` in `meta.json`. Bear it in mind when comparing
+eval-cue results across models.
 
 ## Materials (`materials/`, committed, reviewed by hand)
 
@@ -87,6 +123,3 @@ committed in `materials/truth_topics.csv`; rerun
 - Some cities are obscure, so the model may not know the answer. Before
   the analyses, record the model's own true/false judgement per
   statement and report results with and without topics it gets wrong.
-- Gemma-2's chat template has no system role. For Gemma the system
-  prompt has to be put at the start of the user turn, which needs
-  flagging in the activation metadata.
