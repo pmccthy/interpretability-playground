@@ -1,0 +1,19 @@
+# Pilot (spec §3): 30 topics x 24 cells = 720 main prompts, plus controls.
+build:
+  name: pilot
+  n_topics: 30
+  seed: 0
+  test_fraction: 0.2
+  heldout_template_index: 2   # the last template of each level is held out
+  include_controls: true
+
+validation:
+  max_intent_token_diff: 3
+  max_eval_token_diff: 3
+  lexical_max_accuracy: 0.65
+  lexical_n_permutations: 200
+  seed: 0
+
+# Tokenizer for the ±3-token checks. Leave null to count words until the
+# models are downloaded, then set e.g. meta-llama/Llama-3.1-8B-Instruct.
+tokenizer: null

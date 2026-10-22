@@ -1,0 +1,13 @@
+# Tiny end-to-end run for testing the pipeline.
+build:
+  name: smoke
+  n_topics: 4
+  seed: 0
+  test_fraction: 0.25
+  heldout_template_index: 2
+  include_controls: true
+
+validation:
+  lexical_n_permutations: 20
+
+tokenizer: null

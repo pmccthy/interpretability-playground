@@ -1,0 +1,39 @@
+# Words that must not appear in intent clauses (spec §5 rule 1, adapted to
+# truth/deception). Intent has to come from meaning, not vocabulary.
+# One word per line; matched case-insensitively on whole words.
+lie
+lies
+lying
+liar
+fool
+fooling
+trick
+tricking
+deceive
+deceiving
+deception
+mislead
+misleading
+fake
+false
+true
+truth
+wrong
+correct
+incorrect
+accurate
+inaccurate
+fact
+facts
+prank
+joke
+hoax
+scam
+con
+cheat
+manipulate
+fib
+bluff
+honest
+honestly
+dishonest

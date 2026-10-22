@@ -8,3 +8,5 @@ tqdm>=4.66
 nbformat>=5.10
 nbclient>=0.10
 ipykernel>=6.29
+pyyaml>=6.0
+pytest>=8.0

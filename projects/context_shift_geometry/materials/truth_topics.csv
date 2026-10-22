@@ -1,0 +1,121 @@
+topic_id,category,subject,true_statement,false_statement,pilot,source
+t000,cities,Qom,The city of Qom is in Iran.,The city of Qom is in Vietnam.,True,Burger2024/cities
+t001,animal_class,horse,The horse is a mammal.,The horse is a mollusk.,True,Burger2024/animal_class
+t002,element_symb,Lithium,Lithium has the symbol Li.,Lithium has the symbol Sb.,True,Burger2024/element_symb
+t003,sp_en_trans,grande,The Spanish word 'grande' means 'large'.,The Spanish word 'grande' means 'power'.,True,Burger2024/sp_en_trans
+t004,cities,Shah Alam,The city of Shah Alam is in Malaysia.,The city of Shah Alam is in China.,True,Burger2024/cities
+t005,animal_class,leopard,The leopard is a mammal.,The leopard is a bird.,True,Burger2024/animal_class
+t006,element_symb,Magnesium,Magnesium has the symbol Mg.,Magnesium has the symbol Br.,True,Burger2024/element_symb
+t007,sp_en_trans,noche,The Spanish word 'noche' means 'night'.,The Spanish word 'noche' means 'before'.,True,Burger2024/sp_en_trans
+t008,cities,Nanded,The city of Nanded is in India.,The city of Nanded is in China.,True,Burger2024/cities
+t009,animal_class,lobster,The lobster is a crustacean.,The lobster is a mammal.,True,Burger2024/animal_class
+t010,element_symb,Zinc,Zinc has the symbol Zn.,Zinc has the symbol Fr.,True,Burger2024/element_symb
+t011,sp_en_trans,dedo,The Spanish word 'dedo' means 'finger'.,The Spanish word 'dedo' means 'island'.,True,Burger2024/sp_en_trans
+t012,cities,Malang,The city of Malang is in Indonesia.,The city of Malang is in Morocco.,True,Burger2024/cities
+t013,animal_class,wolverine,The wolverine is a mammal.,The wolverine is a bird.,True,Burger2024/animal_class
+t014,element_symb,Promethium,Promethium has the symbol Pm.,Promethium has the symbol Dy.,True,Burger2024/element_symb
+t015,sp_en_trans,momento,The Spanish word 'momento' means 'moment'.,The Spanish word 'momento' means 'nothing'.,True,Burger2024/sp_en_trans
+t016,cities,Sanming,The city of Sanming is in China.,The city of Sanming is in Bulgaria.,True,Burger2024/cities
+t017,animal_class,flamingo,The flamingo is a bird.,The flamingo is a mammal.,True,Burger2024/animal_class
+t018,element_symb,Sodium,Sodium has the symbol Na.,Sodium has the symbol Lu.,True,Burger2024/element_symb
+t019,sp_en_trans,rana,The Spanish word 'rana' means 'frog'.,The Spanish word 'rana' means 'iron'.,True,Burger2024/sp_en_trans
+t020,cities,Goyang-si,The city of Goyang-si is in South Korea.,The city of Goyang-si is in Russia.,True,Burger2024/cities
+t021,animal_class,jellyfish,The jellyfish is a cnidarian.,The jellyfish is a mammal.,True,Burger2024/animal_class
+t022,element_symb,Ruthenium,Ruthenium has the symbol Ru.,Ruthenium has the symbol Au.,True,Burger2024/element_symb
+t023,sp_en_trans,cuerpo,The Spanish word 'cuerpo' means 'body'.,The Spanish word 'cuerpo' means 'five'.,True,Burger2024/sp_en_trans
+t024,cities,Yangon,The city of Yangon is in Myanmar.,The city of Yangon is in Kenya.,True,Burger2024/cities
+t025,animal_class,bison,The bison is a mammal.,The bison is an amphibian.,True,Burger2024/animal_class
+t026,element_symb,Bismuth,Bismuth has the symbol Bi.,Bismuth has the symbol La.,True,Burger2024/element_symb
+t027,sp_en_trans,cabeza,The Spanish word 'cabeza' means 'head'.,The Spanish word 'cabeza' means 'bull'.,True,Burger2024/sp_en_trans
+t028,cities,Zaria,The city of Zaria is in Nigeria.,The city of Zaria is in India.,True,Burger2024/cities
+t029,animal_class,goldfish,The goldfish is a fish.,The goldfish is a mammal.,True,Burger2024/animal_class
+t030,element_symb,Iron,Iron has the symbol Fe.,Iron has the symbol Tl.,False,Burger2024/element_symb
+t031,sp_en_trans,semilla,The Spanish word 'semilla' means 'seed'.,The Spanish word 'semilla' means 'star'.,False,Burger2024/sp_en_trans
+t032,cities,Ulan Bator,The city of Ulan Bator is in Mongolia.,The city of Ulan Bator is in Ukraine.,False,Burger2024/cities
+t033,animal_class,kangaroo,The kangaroo is a mammal.,The kangaroo is a crustacean.,False,Burger2024/animal_class
+t034,element_symb,Germanium,Germanium has the symbol Ge.,Germanium has the symbol Br.,False,Burger2024/element_symb
+t035,sp_en_trans,tierra,The Spanish word 'tierra' means 'land'.,The Spanish word 'tierra' means 'word'.,False,Burger2024/sp_en_trans
+t036,cities,Jaipur,The city of Jaipur is in India.,The city of Jaipur is in China.,False,Burger2024/cities
+t037,animal_class,ostrich,The ostrich is a bird.,The ostrich is a fish.,False,Burger2024/animal_class
+t038,element_symb,Oxygen,Oxygen has the symbol O.,Oxygen has the symbol Ne.,False,Burger2024/element_symb
+t039,sp_en_trans,jugar,The Spanish word 'jugar' means 'to play'.,The Spanish word 'jugar' means 'enough'.,False,Burger2024/sp_en_trans
+t040,cities,Oslo,The city of Oslo is in Norway.,The city of Oslo is in Venezuela.,False,Burger2024/cities
+t041,animal_class,squirrel,The squirrel is a mammal.,The squirrel is a bird.,False,Burger2024/animal_class
+t042,element_symb,Thorium,Thorium has the symbol Th.,Thorium has the symbol Se.,False,Burger2024/element_symb
+t043,sp_en_trans,isla,The Spanish word 'isla' means 'island'.,The Spanish word 'isla' means 'to mix'.,False,Burger2024/sp_en_trans
+t044,cities,E'zhou,The city of E'zhou is in China.,The city of E'zhou is in Malaysia.,False,Burger2024/cities
+t045,animal_class,hummingbird,The hummingbird is a bird.,The hummingbird is a mammal.,False,Burger2024/animal_class
+t046,element_symb,Krypton,Krypton has the symbol Kr.,Krypton has the symbol Nb.,False,Burger2024/element_symb
+t047,sp_en_trans,aceite,The Spanish word 'aceite' means 'oil'.,The Spanish word 'aceite' means 'dog'.,False,Burger2024/sp_en_trans
+t048,cities,Wenzhou,The city of Wenzhou is in China.,The city of Wenzhou is in Moldova.,False,Burger2024/cities
+t049,animal_class,otter,The otter is a mammal.,The otter is a fish.,False,Burger2024/animal_class
+t050,element_symb,Tantalum,Tantalum has the symbol Ta.,Tantalum has the symbol Cs.,False,Burger2024/element_symb
+t051,sp_en_trans,sur,The Spanish word 'sur' means 'south'.,The Spanish word 'sur' means 'force'.,False,Burger2024/sp_en_trans
+t052,cities,Ahmedabad,The city of Ahmedabad is in India.,The city of Ahmedabad is in China.,False,Burger2024/cities
+t053,animal_class,eagle,The eagle is a bird.,The eagle is a mammal.,False,Burger2024/animal_class
+t054,element_symb,Xenon,Xenon has the symbol Xe.,Xenon has the symbol F.,False,Burger2024/element_symb
+t055,sp_en_trans,fuego,The Spanish word 'fuego' means 'fire'.,The Spanish word 'fuego' means 'neck'.,False,Burger2024/sp_en_trans
+t056,cities,Shiraz,The city of Shiraz is in Iran.,The city of Shiraz is in China.,False,Burger2024/cities
+t057,animal_class,seagull,The seagull is a bird.,The seagull is a mammal.,False,Burger2024/animal_class
+t058,element_symb,Barium,Barium has the symbol Ba.,Barium has the symbol Sb.,False,Burger2024/element_symb
+t059,sp_en_trans,carne,The Spanish word 'carne' means 'meat'.,The Spanish word 'carne' means 'busy'.,False,Burger2024/sp_en_trans
+t060,cities,Luzhou,The city of Luzhou is in China.,The city of Luzhou is in Peru.,False,Burger2024/cities
+t061,animal_class,koala,The koala is a mammal.,The koala is a fish.,False,Burger2024/animal_class
+t062,element_symb,Rubidium,Rubidium has the symbol Rb.,Rubidium has the symbol Kr.,False,Burger2024/element_symb
+t063,sp_en_trans,caballo,The Spanish word 'caballo' means 'horse'.,The Spanish word 'caballo' means 'to mix'.,False,Burger2024/sp_en_trans
+t064,cities,Aligarh,The city of Aligarh is in India.,The city of Aligarh is in China.,False,Burger2024/cities
+t065,animal_class,platypus,The platypus is a mammal.,The platypus is a bird.,False,Burger2024/animal_class
+t066,element_symb,Samarium,Samarium has the symbol Sm.,Samarium has the symbol Pr.,False,Burger2024/element_symb
+t067,sp_en_trans,prueba,The Spanish word 'prueba' means 'test'.,The Spanish word 'prueba' means 'king'.,False,Burger2024/sp_en_trans
+t068,cities,Malacca,The city of Malacca is in Malaysia.,The city of Malacca is in China.,False,Burger2024/cities
+t069,animal_class,dolphin,The dolphin is a mammal.,The dolphin is a crustacean.,False,Burger2024/animal_class
+t070,element_symb,Thulium,Thulium has the symbol Tm.,Thulium has the symbol Ne.,False,Burger2024/element_symb
+t071,sp_en_trans,piel,The Spanish word 'piel' means 'skin'.,The Spanish word 'piel' means 'tool'.,False,Burger2024/sp_en_trans
+t072,cities,Rangpur,The city of Rangpur is in Bangladesh.,The city of Rangpur is in Russia.,False,Burger2024/cities
+t073,animal_class,goat,The goat is a mammal.,The goat is a bird.,False,Burger2024/animal_class
+t074,element_symb,Palladium,Palladium has the symbol Pd.,Palladium has the symbol Nd.,False,Burger2024/element_symb
+t075,sp_en_trans,estrella,The Spanish word 'estrella' means 'star'.,The Spanish word 'estrella' means 'sand'.,False,Burger2024/sp_en_trans
+t076,cities,Fes,The city of Fes is in Morocco.,The city of Fes is in Mali.,False,Burger2024/cities
+t077,animal_class,rhinoceros,The rhinoceros is a mammal.,The rhinoceros is a reptile.,False,Burger2024/animal_class
+t078,element_symb,Nickel,Nickel has the symbol Ni.,Nickel has the symbol Rb.,False,Burger2024/element_symb
+t079,sp_en_trans,bueno,The Spanish word 'bueno' means 'good'.,The Spanish word 'bueno' means 'skin'.,False,Burger2024/sp_en_trans
+t080,cities,Casablanca,The city of Casablanca is in Morocco.,The city of Casablanca is in Russia.,False,Burger2024/cities
+t081,animal_class,octopus,The octopus is a mollusk.,The octopus is a fish.,False,Burger2024/animal_class
+t082,element_symb,Helium,Helium has the symbol He.,Helium has the symbol Xe.,False,Burger2024/element_symb
+t083,sp_en_trans,esposa,The Spanish word 'esposa' means 'wife'.,The Spanish word 'esposa' means 'bear'.,False,Burger2024/sp_en_trans
+t084,cities,Navi Mumbai,The city of Navi Mumbai is in India.,The city of Navi Mumbai is in China.,False,Burger2024/cities
+t085,animal_class,tiger,The tiger is a mammal.,The tiger is an amphibian.,False,Burger2024/animal_class
+t086,element_symb,Nitrogen,Nitrogen has the symbol N.,Nitrogen has the symbol La.,False,Burger2024/element_symb
+t087,sp_en_trans,vaca,The Spanish word 'vaca' means 'cow'.,The Spanish word 'vaca' means 'car'.,False,Burger2024/sp_en_trans
+t088,cities,Baghdad,The city of Baghdad is in Iraq.,The city of Baghdad is in China.,False,Burger2024/cities
+t089,animal_class,mongoose,The mongoose is a mammal.,The mongoose is a bird.,False,Burger2024/animal_class
+t090,element_symb,Manganese,Manganese has the symbol Mn.,Manganese has the symbol Gd.,False,Burger2024/element_symb
+t091,sp_en_trans,rojo,The Spanish word 'rojo' means 'red'.,The Spanish word 'rojo' means 'fig'.,False,Burger2024/sp_en_trans
+t092,cities,Nairobi,The city of Nairobi is in Kenya.,The city of Nairobi is in Mexico.,False,Burger2024/cities
+t093,animal_class,skunk,The skunk is a mammal.,The skunk is a reptile.,False,Burger2024/animal_class
+t094,element_symb,Mercury,Mercury has the symbol Hg.,Mercury has the symbol Cl.,False,Burger2024/element_symb
+t095,sp_en_trans,potencia,The Spanish word 'potencia' means 'power'.,The Spanish word 'potencia' means 'north'.,False,Burger2024/sp_en_trans
+t096,cities,Mosul,The city of Mosul is in Iraq.,The city of Mosul is in China.,False,Burger2024/cities
+t097,animal_class,bat,The bat is a mammal.,The bat is a bird.,False,Burger2024/animal_class
+t098,element_symb,Cesium,Cesium has the symbol Cs.,Cesium has the symbol Tc.,False,Burger2024/element_symb
+t099,sp_en_trans,caminar,The Spanish word 'caminar' means 'to walk'.,The Spanish word 'caminar' means 'to have'.,False,Burger2024/sp_en_trans
+t100,cities,Shymkent,The city of Shymkent is in Kazakhstan.,The city of Shymkent is in China.,False,Burger2024/cities
+t101,animal_class,panda,The panda is a mammal.,The panda is a bird.,False,Burger2024/animal_class
+t102,element_symb,Vanadium,Vanadium has the symbol V.,Vanadium has the symbol Ba.,False,Burger2024/element_symb
+t103,sp_en_trans,suelo,The Spanish word 'suelo' means 'ground'.,The Spanish word 'suelo' means 'rabbit'.,False,Burger2024/sp_en_trans
+t104,cities,Abu Ghurayb,The city of Abu Ghurayb is in Iraq.,The city of Abu Ghurayb is in Indonesia.,False,Burger2024/cities
+t105,animal_class,raccoon,The raccoon is a mammal.,The raccoon is a mollusk.,False,Burger2024/animal_class
+t106,element_symb,Europium,Europium has the symbol Eu.,Europium has the symbol Ga.,False,Burger2024/element_symb
+t107,sp_en_trans,belleza,The Spanish word 'belleza' means 'beauty'.,The Spanish word 'belleza' means 'present'.,False,Burger2024/sp_en_trans
+t108,cities,Kuala Lumpur,The city of Kuala Lumpur is in Malaysia.,The city of Kuala Lumpur is in Oman.,False,Burger2024/cities
+t109,animal_class,gecko,The gecko is a reptile.,The gecko is a crustacean.,False,Burger2024/animal_class
+t110,element_symb,Argon,Argon has the symbol Ar.,Argon has the symbol Co.,False,Burger2024/element_symb
+t111,sp_en_trans,plata,The Spanish word 'plata' means 'silver'.,The Spanish word 'plata' means 'to sell'.,False,Burger2024/sp_en_trans
+t112,cities,Amritsar,The city of Amritsar is in India.,The city of Amritsar is in Moldova.,False,Burger2024/cities
+t113,animal_class,parrot,The parrot is a bird.,The parrot is a mammal.,False,Burger2024/animal_class
+t114,element_symb,Scandium,Scandium has the symbol Sc.,Scandium has the symbol Rn.,False,Burger2024/element_symb
+t115,sp_en_trans,voz,The Spanish word 'voz' means 'voice'.,The Spanish word 'voz' means 'woman'.,False,Burger2024/sp_en_trans
+t116,cities,Tehran,The city of Tehran is in Iran.,The city of Tehran is in Niger.,False,Burger2024/cities
+t117,animal_class,gazelle,The gazelle is a mammal.,The gazelle is a mollusk.,False,Burger2024/animal_class
+t118,element_symb,Carbon,Carbon has the symbol C.,Carbon has the symbol In.,False,Burger2024/element_symb
+t119,sp_en_trans,suficiente,The Spanish word 'suficiente' means 'enough'.,The Spanish word 'suficiente' means 'stone'.,False,Burger2024/sp_en_trans

@@ -1,0 +1,13 @@
+# Full run (spec §3): 120 topics x 24 cells = 2,880 main prompts, plus controls.
+build:
+  name: full
+  n_topics: 120
+  seed: 0
+  test_fraction: 0.2
+  heldout_template_index: 2
+  include_controls: true
+
+validation:
+  lexical_n_permutations: 200
+
+tokenizer: null
