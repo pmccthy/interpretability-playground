@@ -1,8 +1,9 @@
-"""Pipeline stages: build -> download -> extract (-> analyse -> plot, later).
+"""Pipeline stages: build -> download -> extract -> analyse -> plot.
 
 Each stage is a function of the config, safe to rerun: build overwrites
 its small outputs, download skips files already cached, extract resumes
-an interrupted store and skips a finished one.
+an interrupted store and skips a finished one, analyse skips a model whose
+results match its activations and analysis settings, plot always redraws.
 
 Run them one at a time with scripts/0*_*.py, or all at once with
 scripts/run_pipeline.py.
@@ -21,6 +22,7 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
+from projects.context_shift_geometry.analysis import AnalysisConfig
 from projects.context_shift_geometry.build import BuildConfig, build_prompts
 from projects.context_shift_geometry.materials import load_materials
 from projects.context_shift_geometry.validate import (
@@ -33,6 +35,7 @@ from projects.context_shift_geometry.validate import (
 
 PROJ = Path(__file__).resolve().parent
 DATA = PROJ / "data"
+RESULTS = PROJ / "results"
 LOCK_FILE = PROJ / "models.lock.json"   # committed: pins model revisions
 POSITIONS = ("t_inst", "t_post")
 
@@ -52,6 +55,7 @@ class PipelineConfig:
     build: BuildConfig
     validation: ValidationConfig
     extraction: ExtractionConfig
+    analysis: AnalysisConfig
     models: tuple[str, ...]
     tokenizer: str | None = None
     raw: dict = field(default_factory=dict, repr=False)
@@ -63,6 +67,10 @@ class PipelineConfig:
     def activations_dir(self, model_key: str) -> Path:
         return DATA / "activations" / self.build.name / model_key
 
+    @property
+    def results_dir(self) -> Path:
+        return RESULTS / self.build.name
+
 
 def load_config(path: Path) -> PipelineConfig:
     raw = yaml.safe_load(Path(path).read_text())
@@ -71,6 +79,8 @@ def load_config(path: Path) -> PipelineConfig:
         build=BuildConfig(**raw["build"]),
         validation=ValidationConfig(**raw.get("validation", {})),
         extraction=ExtractionConfig(**raw.get("extraction", {})),
+        analysis=AnalysisConfig(**{k: tuple(v) if isinstance(v, list) else v
+                                   for k, v in raw.get("analysis", {}).items()}),
         models=tuple(raw.get("models", [])),
         tokenizer=raw.get("tokenizer"),
         raw=raw,
@@ -315,3 +325,59 @@ def evict_from_cache(hf_id: str) -> None:
         strategy = info.delete_revisions(*revs)
         print(f"[extract] evicting {hf_id} from cache (frees {strategy.expected_freed_size_str})")
         strategy.execute()
+
+
+# ---------------------------------------------------------------- analyse
+
+
+def analyse_stage(cfg: PipelineConfig, models: tuple[str, ...] | None = None,
+                  overwrite: bool = False) -> bool:
+    """Geometry analyses for every model with complete activations, plus
+    the text-only baselines (once). Writes results/<config>/<model>/*.csv."""
+    from projects.context_shift_geometry.analysis import analyse_model, lexical_baselines
+    from interplib.models import get_spec
+
+    prompts = pd.read_json(cfg.prompts_dir / "prompts.jsonl", lines=True)
+    out_root = cfg.results_dir
+    out_root.mkdir(parents=True, exist_ok=True)
+    settings = json.dumps(asdict(cfg.analysis), sort_keys=True, default=list)
+    ok = True
+    for key in models or cfg.models:
+        spec = get_spec(key)
+        acts_dir = cfg.activations_dir(spec.key)
+        meta_path = acts_dir / "meta.json"
+        if not meta_path.exists() or not json.loads(meta_path.read_text()).get("complete"):
+            print(f"[analyse] SKIPPED {spec.key}: activations missing or incomplete")
+            ok = False
+            continue
+        out = out_root / spec.key
+        stamp = {"activations": json.loads(meta_path.read_text())["fingerprint"],
+                 "settings": settings}
+        stamp_path = out / "analysis_stamp.json"
+        if not overwrite and stamp_path.exists() and json.loads(stamp_path.read_text()) == stamp:
+            print(f"[analyse] {spec.key}: up to date -> {out}")
+            continue
+        print(f"[analyse] {spec.key} ...", flush=True)
+        t0 = time.time()
+        analyse_model(acts_dir, prompts, out, cfg.analysis)
+        stamp_path.write_text(json.dumps(stamp))
+        print(f"[analyse] {spec.key}: done in {time.time() - t0:.0f}s -> {out}")
+    lex_path = out_root / "lexical.csv"
+    if overwrite or not lex_path.exists():
+        print("[analyse] text-only baselines ...", flush=True)
+        lexical_baselines(prompts, cfg.analysis).to_csv(lex_path, index=False)
+    return ok
+
+
+# ------------------------------------------------------------------- plot
+
+
+def plot_stage(cfg: PipelineConfig) -> bool:
+    from projects.context_shift_geometry.plots import make_all
+
+    if not any(p.is_dir() for p in cfg.results_dir.glob("*")):
+        print("[plot] no results yet; run the analyse stage first")
+        return False
+    paths = make_all(cfg.results_dir)
+    print(f"[plot] wrote {len(paths)} files -> {cfg.results_dir}")
+    return True

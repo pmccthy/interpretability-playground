@@ -19,3 +19,9 @@ models:
 extraction:
   batch_size: 8
   store_dtype: float16
+
+analysis:
+  n_folds: 4
+  null_permutations: 3
+  null_layer_stride: 4
+  n_jobs: -1

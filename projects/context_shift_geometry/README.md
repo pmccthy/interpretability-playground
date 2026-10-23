@@ -31,8 +31,8 @@ them later without touching the rest of the pipeline.
 | 1. Build and validate the prompt set | `01_build_prompts.py` | done |
 | 2. Download models, pin revisions in `models.lock.json` | `02_download_models.py` | done |
 | 3. Activations at `t_inst` / `t_post`, every layer | `03_extract_activations.py` | done |
-| 4. Geometry metrics (CCGP matrix, PS, §9b decomposition, nulls) | | planned |
-| 5. Plots | | planned |
+| 4. Geometry metrics (CCGP matrix, PS, §9b decomposition, nulls, text baselines) | `04_analyse.py` | done |
+| 5. Figures and `summary.md` | `05_plot.py` | done |
 
 ## Run
 
@@ -46,7 +46,7 @@ python projects/context_shift_geometry/scripts/run_pipeline.py --config projects
 Every stage is safe to rerun. Finished work is skipped, an interrupted
 extraction resumes, and a gated model you can't access yet is skipped
 with a message, so run the same command again once access comes
-through. `--stages build download extract` and `--models <key> ...` pick
+through. `--stages build download extract analyse plot` and `--models <key> ...` pick
 subsets; each stage also has its own script with `--help`.
 
 Try `configs/smoke.yaml` first: 4 topics on Qwen2.5-0.5B-Instruct
@@ -73,6 +73,71 @@ pytest interplib/tests projects/context_shift_geometry/tests
     mode, prompt-set hash, git commit, library versions.
 
 Read them with `interplib.store.load_store(path)`.
+
+Analysis results go under `results/<config>/` (gitignored):
+`<model>/{transfer,ps,variance,directions,null}.csv` (long format, one row
+per model × layer × position × preprocessing × ...), `lexical.csv`,
+`figures/*.png` and `summary.md`.
+
+## Analyses (`analysis.py`)
+
+Per model, layer and position, on z-scored and on raw (mean-centred)
+activations. Every monitor is the §9b difference-of-means monitor, which
+is fast enough for every layer:
+
+- **CCGP matrix.** For each target (truth, intent = mislead vs inform,
+  framing, eval cue) and each other factor, fit on one level and test on
+  every level (the diagonal is the within-context baseline). Testing
+  always uses held-out data. Folds are built from intent-clause pairs,
+  which also holds out topics, since some clause pairs serve two topics.
+  The controls add levels: framing gets `nonsense`, eval cue gets
+  `neutral`. Run with topics held out, and with topics *and* templates
+  held out.
+- **§9b decomposition** of every transfer (`interplib.transfer`): AUROC
+  vs accuracy at the source threshold vs after recalibration, the
+  midpoint shift along the monitor (translation), d′ ratio (shrinkage),
+  and the cosine between coding vectors (rotation). The cosine is
+  **noise-corrected** with split halves: noisy direction estimates pull
+  raw cosines towards 0, which would otherwise look like rotation. Each
+  transfer is labelled `transfers`, `translation`, `rotation`,
+  `shrinkage` or `mixed`.
+- **Parallelism** (`interplib.factorial`): raw and noise-corrected, over
+  all contexts and for pairs of contexts that differ in one factor.
+- **Variance split** of the condition means into main effects and
+  interactions, with each term's chance share.
+- **Directions** (Zhao analogue): cosine of the truth direction at
+  `t_inst` vs `t_post`, and between target directions. The refusal side
+  of Zhao needs generations.
+- **Nulls and baselines:** labels shuffled within topic × context
+  (z-scored data, every 2nd layer), and TF-IDF and length-only
+  classifiers run through the same transfer scheme.
+
+Tests plant each failure mode in synthetic data and check it's recovered
+(`interplib/tests/test_geometry_transfer.py`, `tests/test_analysis.py`).
+
+## Known issues in the current prompt design
+
+- **Intent clause position is confounded with framing.** As in the
+  spec's templates, the clause comes *after* the request in direct
+  prompts (right next to `t_inst`) and *before* the story set-up in
+  fiction and nonsense prompts. On Qwen, intent decodes at AUROC 0.97 on
+  held-out clause pairs in direct prompts but is weak in fiction, so
+  part of any direct→fiction intent drop is distance from the measured
+  token. A fix would put the clause in the same place in both framings
+  (or vary its position within each).
+- **Unstated intent changes the last token** in direct and nonsense
+  prompts (`."` instead of `.`), so stated vs unstated, and the intent
+  main effect in the variance split, are partly token identity.
+  Mislead vs inform (the intent target) is unaffected.
+- **Framing and eval cue are fixed strings**, so they're trivially
+  decodable from the words (TF-IDF AUROC 1.0). Their decodability says
+  nothing. What matters for them is their *effect* on the truth and
+  intent monitors, and later on behaviour (H3).
+- **Lexical features are anti-predictive for intent by construction.**
+  The clause pairs balance words by swapping them between mislead and
+  inform, so a probe that reads words scores *below* chance on held-out
+  pairs (TF-IDF 0.40; early layers about 0.3). Above-chance intent
+  decoding therefore has to come from meaning.
 
 ### Models (`configs/pilot.yaml`)
 

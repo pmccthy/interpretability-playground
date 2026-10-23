@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# One command for everything so far: tests -> smoke run -> pilot run.
+# One command for everything: tests -> smoke run -> pilot run
+# (each run = build, download, extract, analyse, plot).
 #
 #   bash projects/context_shift_geometry/scripts/run_all.sh
 #
@@ -33,6 +34,7 @@ python projects/context_shift_geometry/scripts/run_pipeline.py --config "$CFG/sm
   || { echo "SMOKE RUN FAILED, stopping"; exit 1; }
 
 step "3/3 pilot run (Qwen2.5-7B, Gemma-2-9B, Llama-3.1-8B)"
+echo "Finished stages are skipped; results -> projects/context_shift_geometry/results/pilot/"
 python projects/context_shift_geometry/scripts/run_pipeline.py --config "$CFG/pilot.yaml"
 status=$?
 

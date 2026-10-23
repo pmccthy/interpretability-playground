@@ -21,6 +21,11 @@ interplib/              shared tooling
   probes.py             linear-probe utilities: CV accuracy, transfer
                         accuracy, decoder weights, angles
   geometry.py           CCGP, parallelism score, shattering dimensionality
+                        (bit-coded binary factorial designs)
+  factorial.py          label-based parallelism (incl. noise-corrected) and
+                        main-effect / interaction variance split
+  transfer.py           why a monitor fails across contexts: rotation /
+                        translation / shrinkage decomposition (Design A §9b)
   tests/                pytest interplib/tests (no downloads needed)
 projects/
   value_coding/         conjunctive vs factorised value coding (see its README)

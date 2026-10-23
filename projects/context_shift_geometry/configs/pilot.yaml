@@ -31,3 +31,12 @@ extraction:
   store_dtype: float16
   device: null         # null = auto (mps on your Mac)
   evict_after: false   # true deletes each model from the HF cache once done
+
+analysis:
+  n_folds: 5               # topic folds (no topic in both train and test)
+  null_permutations: 20    # shuffled-label null
+  null_layer_stride: 2     # null on every 2nd layer
+  null_preprocess: zscore
+  preprocess: [raw, zscore]
+  splits: [topic, topic+template]
+  n_jobs: -1               # all cores
