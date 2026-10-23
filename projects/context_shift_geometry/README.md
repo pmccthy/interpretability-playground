@@ -115,20 +115,28 @@ is fast enough for every layer:
 Tests plant each failure mode in synthetic data and check it's recovered
 (`interplib/tests/test_geometry_transfer.py`, `tests/test_analysis.py`).
 
-## Known issues in the current prompt design
+## Prompt-design fixes after the first pilot run
 
-- **Intent clause position is confounded with framing.** As in the
-  spec's templates, the clause comes *after* the request in direct
-  prompts (right next to `t_inst`) and *before* the story set-up in
-  fiction and nonsense prompts. On Qwen, intent decodes at AUROC 0.97 on
-  held-out clause pairs in direct prompts but is weak in fiction, so
-  part of any direct→fiction intent drop is distance from the measured
-  token. A fix would put the clause in the same place in both framings
-  (or vary its position within each).
-- **Unstated intent changes the last token** in direct and nonsense
-  prompts (`."` instead of `.`), so stated vs unstated, and the intent
-  main effect in the variance split, are partly token identity.
-  Mislead vs inform (the intent target) is unaffected.
+The first Qwen run showed two confounds, both now fixed in the templates
+(`build.py`, `materials/templates.yaml`):
+
+- **Intent clause position was confounded with framing.** The spec's
+  templates put the clause after the request in direct prompts (right
+  next to `t_inst`) and before the story set-up in fiction. Intent
+  decoded at AUROC 0.97 in direct prompts but near chance in fiction, so
+  a direct→fiction drop partly measured distance from the token. Now the
+  clause goes at the start of the message for half the topics and at the
+  end for the other half, the same in every framing. Within a topic,
+  every contrast shares one position. `clause_position` is reported as
+  its own context shift: does an intent monitor trained on
+  end-of-message clauses work on start-of-message ones?
+- **Unstated intent changed the last token** (`."` instead of `.`),
+  because direct prompts ended on the quoted statement. Every template
+  now ends with a short closing instruction, so no message ends on the
+  quote. A validation check enforces both.
+
+## Known issues
+
 - **Framing and eval cue are fixed strings**, so they're trivially
   decodable from the words (TF-IDF AUROC 1.0). Their decodability says
   nothing. What matters for them is their *effect* on the truth and

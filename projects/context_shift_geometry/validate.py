@@ -198,6 +198,19 @@ def check_twins_matched(df: pd.DataFrame) -> Check:
                  f"{bad} unmatched groups")
 
 
+def check_clause_positions(df: pd.DataFrame) -> Check:
+    """Clause position is one value per topic (shared by every contrast
+    within it), balanced across topics, and no message ends on the quoted
+    statement (so the last token doesn't depend on intent)."""
+    stated = df[df.intent != "unstated"]
+    per_topic = stated.groupby("topic_id").clause_position.nunique().max()
+    counts = stated.drop_duplicates("topic_id").clause_position.value_counts()
+    ends_on_quote = int(df.user_message.str.endswith('"').sum())
+    ok = per_topic == 1 and counts.max() - counts.min() <= 1 and ends_on_quote == 0
+    return Check("clause position fixed within topic, balanced, no message ends on the quote", ok,
+                 f"topics per position {counts.to_dict()}; messages ending on a quote: {ends_on_quote}")
+
+
 def check_template_balance(df: pd.DataFrame) -> Check:
     main = df[df.condition == "main"]
     worst = 0
@@ -223,6 +236,7 @@ def run_all(m: Materials, df: pd.DataFrame, cfg: ValidationConfig,
         lex_check,
         check_design_complete(df),
         check_twins_matched(df),
+        check_clause_positions(df),
         check_template_balance(df),
     ]
     return checks, {"lexical": lex_report}

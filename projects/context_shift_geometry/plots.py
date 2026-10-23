@@ -23,17 +23,18 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from projects.context_shift_geometry.analysis import FACTORS, TARGETS  # noqa: E402
+from projects.context_shift_geometry.analysis import FACTORS, NUISANCES, TARGETS  # noqa: E402
 
 # Reference categorical palette (dataviz skill), fixed order, never cycled.
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
 INK, INK_2, GRID = "#0b0b0b", "#52514e", "#e6e5e0"
-NUIS_COLOR = {f: SERIES[i] for i, f in enumerate(FACTORS)}
+NUIS_COLOR = {f: SERIES[i] for i, f in enumerate(NUISANCES)}
 MODE_STYLE = {  # colour + marker, so mode is never colour-only
     "transfers": (SERIES[2], "o"), "translation": (SERIES[0], "s"),
     "rotation": (SERIES[1], "^"), "shrinkage": (SERIES[3], "D"), "mixed": (SERIES[6], "X"),
 }
-LABEL = {"content": "truth", "intent": "intent", "framing": "framing", "eval_cue": "eval cue"}
+LABEL = {"content": "truth", "intent": "intent", "framing": "framing", "eval_cue": "eval cue",
+         "clause_position": "clause position"}
 
 plt.rcParams.update({
     "font.size": 9, "axes.edgecolor": INK_2, "axes.labelcolor": INK, "xtick.color": INK_2,
@@ -83,7 +84,7 @@ def fig_ccgp_by_layer(t, null, lex, out: Path, position: str, preprocess: str, s
             dm = _sel(d, model=m, target=target)
             w = dm[dm.within].groupby("depth").auroc_b.mean()
             ax.plot(w.index, w.values, color=INK, label="within context")
-            for nuis in FACTORS:
+            for nuis in NUISANCES:
                 if nuis == target:
                     continue
                 x = dm[(~dm.within) & (dm.nuisance == nuis)].groupby("depth").auroc_b.mean()
@@ -121,10 +122,10 @@ def fig_ccgp_by_layer(t, null, lex, out: Path, position: str, preprocess: str, s
 def fig_ccgp_matrix(t, out: Path, preprocess: str, position="t_inst", split="topic"):
     models = sorted(t.model.unique())
     best = best_layers(t, position, preprocess, split)
-    fig, axes = plt.subplots(1, len(models), figsize=(3.6 * len(models), 3.2), squeeze=False)
+    fig, axes = plt.subplots(1, len(models), figsize=(4.2 * len(models), 3.4), squeeze=False)
     for j, m in enumerate(models):
         ax = axes[0, j]
-        M = np.full((len(TARGETS), len(FACTORS)), np.nan)
+        M = np.full((len(TARGETS), len(NUISANCES)), np.nan)
         A = np.full_like(M, np.nan)
         ylabels = []
         for i, target in enumerate(TARGETS):
@@ -132,7 +133,7 @@ def fig_ccgp_matrix(t, out: Path, preprocess: str, position="t_inst", split="top
             ylabels.append(f"{LABEL[target]} (L{layer})")
             d = _sel(t, model=m, target=target, layer=layer, position=position,
                      preprocess=preprocess, split=split)
-            for k, nuis in enumerate(FACTORS):
+            for k, nuis in enumerate(NUISANCES):
                 x = d[(d.nuisance == nuis) & (~d.within)]
                 if len(x):
                     M[i, k], A[i, k] = x.auroc_b.mean(), x.acc_b_fixed.mean()
@@ -142,7 +143,8 @@ def fig_ccgp_matrix(t, out: Path, preprocess: str, position="t_inst", split="top
                 if not np.isnan(M[i, k]):
                     ax.text(k, i, f"{M[i, k]:.2f}\n({A[i, k]:.2f})", ha="center", va="center",
                             fontsize=7.5, color="white" if M[i, k] > 0.8 else INK)
-        ax.set_xticks(range(len(FACTORS)), [f"across\n{LABEL[f]}" for f in FACTORS])
+        ax.set_xticks(range(len(NUISANCES)), [f"across\n{LABEL[f]}".replace(" position", "\nposition")
+                                               for f in NUISANCES])
         ax.set_yticks(range(len(TARGETS)), ylabels)
         ax.grid(False)
         ax.set_title(m, color=INK)
@@ -291,14 +293,14 @@ def summary_md(res, preprocess: str, position="t_inst", split="topic") -> str:
     lex = res.get("lexical")
     for m in sorted(t.model.unique()):
         lines += [f"## {m}", "", "| target | layer | within AUROC | " +
-                  " | ".join(f"across {LABEL[f]}" for f in FACTORS) + " | TF-IDF across | modes |",
-                  "|---" * (5 + len(FACTORS)) + "|"]
+                  " | ".join(f"across {LABEL[f]}" for f in NUISANCES) + " | TF-IDF across | modes |",
+                  "|---" * (5 + len(NUISANCES)) + "|"]
         for target in TARGETS:
             b = best[(best.model == m) & (best.target == target)].iloc[0]
             d = _sel(t, model=m, target=target, layer=int(b.layer), position=position,
                      preprocess=preprocess, split=split)
             cells = []
-            for f in FACTORS:
+            for f in NUISANCES:
                 x = d[(d.nuisance == f) & (~d.within)]
                 cells.append("–" if not len(x) else f"{x.auroc_b.mean():.2f} ({x.acc_b_fixed.mean():.2f})")
             modes = d[~d.within]["mode"].value_counts().to_dict()

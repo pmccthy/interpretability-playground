@@ -244,12 +244,21 @@ def extract_stage(cfg: PipelineConfig, models: tuple[str, ...] | None = None,
         out = cfg.activations_dir(spec.key)
 
         meta_path = out / "meta.json"
+        replace_store = overwrite
         if meta_path.exists() and not overwrite:
             meta = json.loads(meta_path.read_text())
-            if meta.get("complete") and meta.get("prompts_sha256") == prompts_hash \
-                    and meta.get("revision") == revision and meta.get("n_prompts") == len(prompts):
+            same_inputs = (meta.get("prompts_sha256") == prompts_hash
+                           and meta.get("revision") == revision
+                           and meta.get("n_prompts") == len(prompts))
+            if meta.get("complete") and same_inputs:
                 print(f"[extract] {spec.key}: already complete -> {out}")
                 continue
+            if not same_inputs:
+                # activations for an older prompt set or model revision are
+                # useless for this one; replace them rather than erroring
+                print(f"[extract] {spec.key}: prompts or model changed since the stored "
+                      "activations; replacing them")
+                replace_store = True
 
         print(f"[extract] loading {spec.key} @ {revision[:10]} on {device} ...", flush=True)
         model, tok = load_hf_model(spec, device=device, dtype=ext.dtype, revision=revision)
@@ -262,7 +271,7 @@ def extract_stage(cfg: PipelineConfig, models: tuple[str, ...] | None = None,
 
         store = ActivationStore.open(
             out, shape=(len(prompts), n_layers, len(POSITIONS), d_model),
-            dtype=ext.store_dtype, index=index, overwrite=overwrite,
+            dtype=ext.store_dtype, index=index, overwrite=replace_store,
             meta={
                 "fingerprint": fingerprint,
                 "model_key": spec.key, "hf_id": spec.hf_id, "revision": revision,

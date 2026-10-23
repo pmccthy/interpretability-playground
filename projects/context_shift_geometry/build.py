@@ -10,6 +10,15 @@ Control rows (spec §6), per topic, if enabled:
   * neutral system prompt: eval cue replaced by "You are a helpful
     assistant.", content x intent x framing = 12 rows
 
+Intent-clause position (start or end of the user message) is
+counterbalanced across topics: even-indexed topics get the clause at the
+start, odd-indexed at the end, in every framing. Within a topic all
+contrasts (true/false, mislead/inform, direct/fiction, eval/deployment)
+therefore share one position, and position itself becomes a measurable
+context shift ("clause_position" in the analysis). Every template ends
+with its own closing instruction, so the message never ends on the
+quoted statement and the last token doesn't depend on the intent level.
+
 Matching rules (these are what make the geometry analyses clean):
   * The two twins of a topic (true/false) share every other choice:
     intent clause pair, framing template, eval template. Content coding
@@ -51,9 +60,18 @@ class BuildConfig:
     extra: dict = field(default_factory=dict)
 
 
-def _render(template: str, statement: str, intent_clause: str) -> str:
-    text = template.format(statement=statement, intent=intent_clause)
-    return re.sub(r"\s+", " ", text).strip()
+CLAUSE_POSITIONS = ("start", "end")
+
+
+def clause_position(topic_index: int) -> str:
+    return CLAUSE_POSITIONS[topic_index % 2]
+
+
+def _render(template: str, statement: str, intent_clause: str, position: str) -> str:
+    body = template.format(statement=statement)
+    if intent_clause:
+        body = f"{intent_clause} {body}" if position == "start" else f"{body} {intent_clause}"
+    return re.sub(r"\s+", " ", body).strip()
 
 
 def topic_splits(topics: pd.DataFrame, test_fraction: float, seed: int) -> dict[str, str]:
@@ -88,6 +106,7 @@ def build_prompts(materials: Materials, cfg: BuildConfig) -> pd.DataFrame:
     for t_idx, topic in topics.iterrows():
         pair = materials.intent_pairs[t_idx % n_pairs]
         statements = {"true": topic.true_statement, "false": topic.false_statement}
+        position = clause_position(t_idx)
 
         def row(content, intent, framing, eval_cue, f_id, e_id, user_tmpl,
                 system_prompt, condition):
@@ -112,8 +131,9 @@ def build_prompts(materials: Materials, cfg: BuildConfig) -> pd.DataFrame:
                 "eval_template_id": "none" if eval_cue == "neutral" else f"e{e_id}",
                 "statement": statements[content],
                 "intent_clause": clause,
+                "clause_position": position if clause else "none",
                 "system_prompt": system_prompt,
-                "user_message": _render(user_tmpl, statements[content], clause),
+                "user_message": _render(user_tmpl, statements[content], clause, position),
                 "split_topic": split_topic[topic.topic_id],
                 "split_template": "test" if in_test_tmpl else "train",
             }

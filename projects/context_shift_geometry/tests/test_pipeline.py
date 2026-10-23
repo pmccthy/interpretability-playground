@@ -105,3 +105,15 @@ def test_analyse_and_plot_stages(cfg):
     assert pipeline.plot_stage(c)
     figs = sorted(p.name for p in (c.results_dir / "figures").glob("*.png"))
     assert len(figs) == 7 and (c.results_dir / "summary.md").exists()
+
+
+def test_stale_activations_replaced_when_prompts_change(cfg):
+    c, calls = cfg
+    pipeline.build_stage(c)
+    pipeline.extract_stage(c)
+    # rebuild with one topic fewer: a different prompt set
+    c2 = replace(c, build=replace(c.build, n_topics=3))
+    pipeline.build_stage(c2)
+    assert pipeline.extract_stage(c2)
+    acts, _, meta = load_store(c2.activations_dir("tiny"))
+    assert acts.shape[0] == 3 * 48 and meta["complete"]

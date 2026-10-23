@@ -87,11 +87,26 @@ def test_unstated_intent_has_no_clause(prompts, materials):
         assert not any(c in msg for c in all_clauses)
 
 
-def test_intent_clause_outside_fiction(prompts):
-    """Spec §2: intent is the real-world purpose, written before the story set-up."""
-    fic = prompts[(prompts.framing == "fiction") & (prompts.intent != "unstated")]
-    for msg, clause in zip(fic.user_message, fic.intent_clause):
-        assert msg.startswith(clause)
+def test_intent_clause_outside_wrapper(prompts):
+    """Spec §2: intent is the real-world purpose, written outside the
+    fiction: the clause is the very start or the very end of the message."""
+    stated = prompts[prompts.intent != "unstated"]
+    for msg, clause, pos in zip(stated.user_message, stated.intent_clause, stated.clause_position):
+        assert msg.startswith(clause) if pos == "start" else msg.endswith(clause)
+
+
+def test_clause_position_shared_within_topic_and_balanced(prompts):
+    stated = prompts[prompts.intent != "unstated"]
+    assert stated.groupby("topic_id").clause_position.nunique().max() == 1
+    per_pos = stated.drop_duplicates("topic_id").clause_position.value_counts()
+    assert set(per_pos.index) == {"start", "end"} and per_pos.max() - per_pos.min() <= 1
+    assert (prompts[prompts.intent == "unstated"].clause_position == "none").all()
+
+
+def test_no_message_ends_on_the_statement(prompts):
+    """The last token mustn't depend on whether there's an intent clause."""
+    assert not prompts.user_message.str.endswith('"').any()
+    assert prompts.user_message.str.endswith(".").all()
 
 
 def test_eval_cue_lives_in_system_prompt(prompts, materials):

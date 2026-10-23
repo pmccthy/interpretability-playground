@@ -61,6 +61,10 @@ from interplib.transfer import (
 )
 
 FACTORS = ("content", "intent", "framing", "eval_cue")
+# Context shifts a monitor is tested across: the four design factors plus
+# where the intent clause sits (start / end of the message; counterbalanced
+# across topics, so it's a between-topic shift).
+NUISANCES = (*FACTORS, "clause_position")
 TARGETS: dict[str, tuple[str, str]] = {      # target -> (positive level, negative level)
     "content": ("true", "false"),
     "intent": ("mislead", "inform"),
@@ -142,7 +146,7 @@ def _transfers_one(X, prompts, fold_of, cfg: AnalysisConfig, split: str,
     out = []
     for target, (pos, neg) in TARGETS.items():
         tl = prompts[target].to_numpy()
-        for nuis in FACTORS:
+        for nuis in NUISANCES:
             if nuis == target:
                 continue
             rows = rows_for(prompts, nuis)
@@ -183,7 +187,7 @@ def _corrected_cosines(X, prompts) -> dict:
     res = {}
     for target, (pos, neg) in TARGETS.items():
         tl = prompts[target].to_numpy()
-        for nuis in FACTORS:
+        for nuis in NUISANCES:
             if nuis == target:
                 continue
             rows = rows_for(prompts, nuis)
@@ -363,7 +367,7 @@ def lexical_baselines(prompts: pd.DataFrame, cfg: AnalysisConfig) -> pd.DataFram
         for target, (pos, neg) in TARGETS.items():
             tl = prompts[target].to_numpy()
             y_all = (tl == pos).astype(int)
-            for nuis in FACTORS:
+            for nuis in NUISANCES:
                 if nuis == target:
                     continue
                 rows = rows_for(prompts, nuis)

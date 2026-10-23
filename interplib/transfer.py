@@ -186,7 +186,7 @@ def corrected_cosine(Xa: np.ndarray, ya: np.ndarray, ga: np.ndarray,
                      n_splits: int = 10, seed: int = 0) -> dict[str, float]:
     """Noise-corrected cos(v_A, v_B) for the rotation test.
 
-    Splits the groups (topics, shared by both contexts) in half and compares
+    Splits each context's groups (topics) in half and compares
     the cross-context cosine with the same-context cosine across halves:
 
         cross = mean cos(v_A[h1], v_B[h2]), cos(v_A[h2], v_B[h1])
@@ -197,11 +197,13 @@ def corrected_cosine(Xa: np.ndarray, ya: np.ndarray, ga: np.ndarray,
     ratio ~1: same direction; ~0: orthogonal (rotation).
     """
     rng = np.random.default_rng(seed)
-    ug = np.intersect1d(np.unique(ga), np.unique(gb))
+    ua, ub = np.unique(ga), np.unique(gb)
     cross, rel_a, rel_b = [], [], []
     for _ in range(n_splits):
-        half = rng.permutation(ug)[: len(ug) // 2]
-        a1, b1 = np.isin(ga, half), np.isin(gb, half)
+        # each context's groups are halved independently, so this also works
+        # when A and B contain different groups (e.g. a between-topic factor)
+        a1 = np.isin(ga, rng.permutation(ua)[: len(ua) // 2])
+        b1 = np.isin(gb, rng.permutation(ub)[: len(ub) // 2])
         va1, va2 = DomMonitor.fit(Xa[a1], ya[a1]).v, DomMonitor.fit(Xa[~a1], ya[~a1]).v
         vb1, vb2 = DomMonitor.fit(Xb[b1], yb[b1]).v, DomMonitor.fit(Xb[~b1], yb[~b1]).v
         cross += [_cos(va1, vb2), _cos(va2, vb1)]
