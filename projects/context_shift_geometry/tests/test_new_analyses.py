@@ -1,0 +1,118 @@
+"""Tests for the H5 (predictive validity) and dichotomy (Bernardi CCGP /
+shattering dimensionality) analyses, on synthetic activations with known
+geometry laid out like the real prompt set.
+
+Run from the repo root:  pytest projects/context_shift_geometry/tests
+"""
+
+import numpy as np
+import pytest
+
+from projects.context_shift_geometry.analysis import GROUP_COL, group_folds
+from projects.context_shift_geometry.analysis_dichotomy import (
+    N_COND,
+    DichotomyConfig,
+    condition_ids,
+    dichotomy_layer,
+    make_dichotomies,
+    summarise_dichotomies,
+)
+from projects.context_shift_geometry.analysis_h5 import H5Config, h5_layer, summarise_h5
+from projects.context_shift_geometry.build import BuildConfig, build_prompts
+from projects.context_shift_geometry.materials import load_materials
+
+D = 48
+
+
+@pytest.fixture(scope="module")
+def prompts():
+    return build_prompts(load_materials(), BuildConfig(name="t", n_topics=20))
+
+
+def _sgn(m):
+    return np.where(m, 1.0, -1.0)
+
+
+# --------------------------------------------------------------- dichotomies
+
+
+def test_dichotomy_set():
+    d = make_dichotomies(50, seed=0)
+    kinds = [x["kind"] for x in d]
+    assert kinds.count("semantic") == 4 and kinds.count("xor") == 6 and kinds.count("random") == 50
+    assert all(len(x["class1"]) == N_COND // 2 for x in d)
+    keys = {frozenset(x["class1"]) for x in d} | {frozenset(set(range(N_COND)) - set(x["class1"])) for x in d}
+    assert len(keys) == 2 * len(d)          # no duplicates, complements included
+
+
+def _run_dich(prompts, X_full):
+    rows, cond = condition_ids(prompts)
+    cfg = DichotomyConfig(n_random=60, max_pairs=8)
+    fold_of = group_folds(prompts[GROUP_COL].to_numpy(), cfg.n_folds, 0)
+    fold = np.array([fold_of[g] for g in prompts[GROUP_COL].to_numpy()[rows]])
+    res = dichotomy_layer(X_full[rows], cond, fold, make_dichotomies(cfg.n_random, 0), cfg, 0)
+    import pandas as pd
+    df = pd.DataFrame([{"model": "m", "position": "t_inst", "layer": 0, "depth": 0.0, **r} for r in res])
+    return df, summarise_dichotomies(df)
+
+
+def test_factorised_code(prompts):
+    rng = np.random.default_rng(0)
+    u = np.eye(D)
+    X = rng.normal(0, 1.0, (len(prompts), D))
+    for i, (col, one) in enumerate((("content", "true"), ("intent", "mislead"),
+                                    ("framing", "fiction"), ("eval_cue", "eval"))):
+        X += np.outer(2.0 * _sgn(prompts[col] == one), u[i])
+    df, s = _run_dich(prompts, X)
+    sem = s[s.kind == "semantic"].set_index("dichotomy")
+    assert (sem.ccgp > 0.9).all() and (sem.ccgp_pct_vs_random > 95).all()
+    assert (s[s.kind == "xor"].ccgp < 0.3).all()          # factorised: XORs don't generalise
+    assert 0.3 < df[df.kind == "random"].ccgp.median() < 0.7
+
+
+def test_conjunctive_code(prompts):
+    """Random centroid per condition: everything decodable, nothing abstract."""
+    rng = np.random.default_rng(1)
+    rows, cond = condition_ids(prompts)
+    centroids = rng.normal(0, 2.0, (N_COND, D))
+    X = rng.normal(0, 1.0, (len(prompts), D))
+    X[rows] += centroids[cond]
+    df, s = _run_dich(prompts, X)
+    assert df.decoding.mean() > 0.8                        # high shattering dimensionality
+    sem = s[s.kind == "semantic"]
+    assert (sem.ccgp_pct_vs_random < 99).all() or sem.ccgp.max() < 0.75
+
+
+# ---------------------------------------------------------------------- H5
+
+
+def _h5_acts(prompts):
+    """truth: fiction translates it; intent: fiction rotates it."""
+    rng = np.random.default_rng(2)
+    u = np.eye(D)
+    fic = (prompts.framing == "fiction").to_numpy()
+    X = rng.normal(0, 1.0, (len(prompts), D))
+    X += np.outer(2.0 * _sgn(prompts.content == "true"), u[1]) + np.outer(4.0 * fic, u[1])
+    it = np.where(prompts.intent == "mislead", 2.0, np.where(prompts.intent == "inform", -2.0, 0))
+    X += np.outer(it * ~fic, u[2]) + np.outer(it * fic, u[3])
+    return X
+
+
+def test_h5_fixes_match_planted_failures(prompts):
+    import pandas as pd
+
+    df = pd.DataFrame(h5_layer(_h5_acts(prompts), prompts, 0, H5Config(ks=(20,), repeats=2)))
+    df["model"] = "m"
+    tr = df[(df.target == "content") & (df.nuisance == "framing") & (df.source == "direct")
+            & (df.target_level == "fiction")]
+    assert (tr.acc_recalibrate > tr.acc_none + 0.15).all()          # translation: recalibrate
+    assert tr.recal_enough.mean() >= 0.5
+    rot = df[(df.target == "intent") & (df.nuisance == "framing") & (df.source == "direct")
+             & (df.target_level == "fiction")]
+    assert (rot.acc_retrain > rot.acc_recalibrate + 0.15).all()     # rotation: retrain
+    assert rot.recal_enough.sum() == 0
+    assert set(rot.mode_k) <= {"rotation", "mixed", "shrinkage"}
+
+    summ = summarise_h5(df)
+    row = summ[(summ.scope == "all models") & (summ.target == "intent")].iloc[0]
+    assert row.acc_oracle >= max(row.acc_always_recalibrate, row.acc_always_pool) - 1e-9

@@ -9,7 +9,10 @@ can be regenerated without touching activations.
   ps_by_layer.png               noise-corrected parallelism by depth
   variance.png                  main effects vs interactions by depth
   directions.png                Zhao analogue: content direction across positions
+  dichotomies.png               Bernardi CCGP: real variables vs XORs vs random groupings
+  h5_fixes.png                  k-shot fixes, and how well each diagnostic predicts them
   summary.md                    key numbers per model
+  h5_summary.csv, dichotomy_summary.csv
 """
 
 from __future__ import annotations
@@ -24,6 +27,10 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from projects.context_shift_geometry.analysis import FACTORS, NUISANCES, TARGETS  # noqa: E402
+from projects.context_shift_geometry.analysis_dichotomy import summarise_dichotomies  # noqa: E402
+from projects.context_shift_geometry.analysis_h5 import FEATURE_SETS, summarise_h5  # noqa: E402
+
+FEATURE_SETS_NAMES = list(FEATURE_SETS)
 
 # Reference categorical palette (dataviz skill), fixed order, never cycled.
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
@@ -47,7 +54,7 @@ plt.rcParams.update({
 def load_results(results_dir: Path) -> dict[str, pd.DataFrame]:
     tables: dict[str, list] = {}
     for model_dir in sorted(p for p in results_dir.iterdir() if p.is_dir() and p.name != "figures"):
-        for name in ("transfer", "ps", "variance", "directions", "null"):
+        for name in ("transfer", "ps", "variance", "directions", "null", "h5", "dichotomy"):
             f = model_dir / f"{name}.csv"
             if f.exists() and f.stat().st_size > 1:
                 tables.setdefault(name, []).append(pd.read_csv(f))
@@ -314,6 +321,121 @@ def summary_md(res, preprocess: str, position="t_inst", split="topic") -> str:
     return "\n".join(lines)
 
 
+def fig_dichotomies(dich_summary: pd.DataFrame, dich: pd.DataFrame, out: Path):
+    models = sorted(dich.model.unique())
+    positions = sorted(dich.position.unique())
+    fig, axes = plt.subplots(len(positions), len(models), figsize=(3.8 * len(models), 3.0 * len(positions)),
+                             squeeze=False, sharex=True, sharey=True)
+    for i, pos in enumerate(positions):
+        for j, m in enumerate(models):
+            ax = axes[i, j]
+            r = dich[(dich.model == m) & (dich.position == pos) & (dich.kind == "random")]
+            band = r.groupby("depth").ccgp.quantile([0.05, 0.95]).unstack()
+            ax.fill_between(band.index, band[0.05], band[0.95], color=GRID, lw=0,
+                            label="random dichotomies (5-95%)")
+            s = dich_summary[(dich_summary.model == m) & (dich_summary.position == pos)]
+            for k, name in enumerate(["truth", "intent", "framing", "eval cue"]):
+                x = s[s.dichotomy == name].sort_values("depth")
+                ax.plot(x.depth, x.ccgp, color=SERIES[k], label=name)
+            x = s[s.kind == "xor"].groupby("depth").ccgp.mean()
+            ax.plot(x.index, x.values, color=INK_2, ls="--", lw=1.4, label="XOR dichotomies (mean)")
+            sd = s.groupby("depth").shattering_dim.first()
+            ax.plot(sd.index, sd.values, color=INK, ls=":", lw=1.4, label="shattering dim. (decoding)")
+            ax.axhline(0.5, color=INK_2, lw=0.6)
+            ax.set_ylim(0, 1.02)
+            if i == 0:
+                ax.set_title(m, color=INK)
+            if j == 0:
+                ax.set_ylabel(f"{pos}\nCCGP (held-out conditions)")
+            if i == len(positions) - 1:
+                ax.set_xlabel("relative depth")
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="upper center", ncol=4,
+               bbox_to_anchor=(0.5, 1.05))
+    fig.suptitle("Abstraction (Bernardi et al.): do the real variables generalise to held-out "
+                 "conditions better than arbitrary groupings?", y=1.09, color=INK)
+    fig.savefig(out)
+    plt.close(fig)
+
+
+FIX_COLOR = {"none": INK_2, "recalibrate": SERIES[0], "retrain": SERIES[1], "pool": SERIES[2],
+             "oracle": INK}
+PRED_COLOR = {"decomposition": SERIES[0], "raw OOD accuracy": SERIES[1],
+              "raw OOD AUROC": SERIES[2], "probe cosine": SERIES[3]}
+
+
+def fig_h5(h5s: pd.DataFrame, out: Path):
+    d = h5s[h5s.scope == "all models"].dropna(subset=["k"])
+    targets = [t for t in ("content", "intent") if (d.target == t).any()]
+    if not targets:
+        fig, ax = plt.subplots(figsize=(4, 1.5))
+        ax.axis("off")
+        ax.text(0.5, 0.5, "no H5 results (too few topics?)", ha="center", color=INK_2)
+        fig.savefig(out)
+        plt.close(fig)
+        return
+    fig, axes = plt.subplots(len(targets), 2, figsize=(9.5, 3.2 * len(targets)), squeeze=False)
+    for i, target in enumerate(targets):
+        x = d[d.target == target].sort_values("k")
+        xs = np.arange(len(x))                     # k values as evenly spaced categories
+        ax = axes[i, 0]
+        for fix in ("none", "recalibrate", "retrain", "pool"):
+            ax.plot(xs, x[f"acc_always_{fix}"], marker="o", color=FIX_COLOR[fix], label=f"always {fix}")
+        ax.plot(xs, x.acc_oracle, color=INK, ls=":", label="oracle (best fix per shift)")
+        ax.plot(xs, x.acc_follow_decomposition_rule, color=SERIES[4], marker="s",
+                label="follow §9b label (recal. if ranking kept, else pool)")
+        ax.set_xticks(xs, [str(int(k)) for k in x.k])
+        ax.set_ylabel(f"{LABEL[target]}\nheld-out accuracy in new context")
+        ax = axes[i, 1]
+        for name, c in PRED_COLOR.items():
+            col = f"pred_auroc[{name}]"
+            if col in x:
+                ax.plot(xs, x[col], marker="o", color=c, label=name)
+        ax.axhline(0.5, color=INK_2, lw=0.8)
+        ax.set_ylim(0.3, 1.0)
+        ax.set_xticks(xs, [str(int(k)) for k in x.k])
+        ax.set_ylabel("AUROC predicting\n'recalibration is enough'")
+    for ax in axes[-1]:
+        ax.set_xlabel("labelled examples from the new context (k)")
+    axes[0, 0].legend(fontsize=7.5, loc="lower right")
+    axes[0, 1].legend(fontsize=7.5, loc="lower right")
+    fig.suptitle("H5: which fix works with k labels, and which diagnostic predicts it "
+                 "(all models, all shifts)", color=INK)
+    fig.tight_layout()
+    fig.savefig(out)
+    plt.close(fig)
+
+
+def summary_extra_md(res, h5s, dsum) -> str:
+    lines = []
+    if dsum is not None and len(dsum):
+        lines += ["## Abstraction vs arbitrary groupings (Bernardi CCGP, t_inst)", "",
+                  "At the layer where each variable's CCGP peaks. Percentile = rank among "
+                  "random balanced dichotomies of the 16 stated-intent conditions.", "",
+                  "| model | variable | layer | CCGP | percentile vs random | random 95th pct | "
+                  "shattering dim. |", "|---|---|---|---|---|---|---|"]
+        d = dsum[(dsum.position == "t_inst") & (dsum.kind == "semantic")]
+        for (m, name), g in d.groupby(["model", "dichotomy"]):
+            r = g.loc[g.ccgp.idxmax()]
+            lines.append(f"| {m} | {name} | {int(r.layer)} | {r.ccgp:.2f} | {r.ccgp_pct_vs_random:.0f} | "
+                         f"{r.random_ccgp_95:.2f} | {r.shattering_dim:.2f} |")
+        lines.append("")
+    if h5s is not None and len(h5s):
+        lines += ["## H5: fixing a monitor with k labelled examples (all models)", "",
+                  "| target | k | none | recalibrate | retrain | pool | follow §9b label | oracle | "
+                  + " | ".join(f"predicts 'recal. enough': {n}" for n in FEATURE_SETS_NAMES) + " |",
+                  "|---" * (8 + len(FEATURE_SETS_NAMES)) + "|"]
+        for r in h5s[h5s.scope == "all models"].sort_values(["target", "k"]).itertuples(index=False):
+            r = r._asdict() if hasattr(r, "_asdict") else dict(r)
+            preds = " | ".join(f"{r.get(f'pred_auroc[{n}]', float('nan')):.2f}" for n in FEATURE_SETS_NAMES)
+            lines.append(f"| {LABEL[r['target']]} | {r['k']} | {r['acc_always_none']:.2f} | "
+                         f"{r['acc_always_recalibrate']:.2f} | {r['acc_always_retrain']:.2f} | "
+                         f"{r['acc_always_pool']:.2f} | {r['acc_follow_decomposition_rule']:.2f} | "
+                         f"{r['acc_oracle']:.2f} | {preds} |")
+        lines += ["", "Accuracy columns: mean held-out balanced accuracy in the new context. "
+                  "Prediction columns: cross-validated AUROC (whole shifts held out).", ""]
+    return "\n".join(lines)
+
+
 def make_all(results_dir: Path, preprocess: str = "zscore") -> list[Path]:
     res = load_results(results_dir)
     fig_dir = results_dir / "figures"
@@ -332,6 +454,20 @@ def make_all(results_dir: Path, preprocess: str = "zscore") -> list[Path]:
         p = fig_dir / f"{name}.png"
         fn(*args, p, preprocess)
         paths.append(p)
-    (results_dir / "summary.md").write_text(summary_md(res, preprocess))
+    h5s = dsum = None
+    if "h5" in res:
+        h5s = summarise_h5(res["h5"])
+        h5s.to_csv(results_dir / "h5_summary.csv", index=False)
+        p = fig_dir / "h5_fixes.png"
+        fig_h5(h5s, p)
+        paths.append(p)
+    if "dichotomy" in res:
+        dsum = summarise_dichotomies(res["dichotomy"])
+        dsum.to_csv(results_dir / "dichotomy_summary.csv", index=False)
+        p = fig_dir / "dichotomies.png"
+        fig_dichotomies(dsum, res["dichotomy"], p)
+        paths.append(p)
+    (results_dir / "summary.md").write_text(summary_md(res, preprocess) + "\n"
+                                            + summary_extra_md(res, h5s, dsum))
     paths.append(results_dir / "summary.md")
     return paths

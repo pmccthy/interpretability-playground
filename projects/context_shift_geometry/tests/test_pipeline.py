@@ -96,7 +96,7 @@ def test_analyse_and_plot_stages(cfg):
     pipeline.extract_stage(c)
     assert pipeline.analyse_stage(c)
     out = c.results_dir / "tiny"
-    for name in ("transfer", "ps", "variance", "directions"):
+    for name in ("transfer", "ps", "variance", "directions", "h5", "dichotomy"):
         assert (out / f"{name}.csv").stat().st_size > 0
     assert (c.results_dir / "lexical.csv").exists()
     stamp = (out / "analysis_stamp.json").read_text()
@@ -104,7 +104,9 @@ def test_analyse_and_plot_stages(cfg):
     assert (out / "analysis_stamp.json").read_text() == stamp
     assert pipeline.plot_stage(c)
     figs = sorted(p.name for p in (c.results_dir / "figures").glob("*.png"))
-    assert len(figs) == 7 and (c.results_dir / "summary.md").exists()
+    assert len(figs) == 9 and (c.results_dir / "summary.md").exists()
+    assert (c.results_dir / "h5_summary.csv").exists()
+    assert "Bernardi" in (c.results_dir / "summary.md").read_text()
 
 
 def test_stale_activations_replaced_when_prompts_change(cfg):

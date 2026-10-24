@@ -31,7 +31,7 @@ them later without touching the rest of the pipeline.
 | 1. Build and validate the prompt set | `01_build_prompts.py` | done |
 | 2. Download models, pin revisions in `models.lock.json` | `02_download_models.py` | done |
 | 3. Activations at `t_inst` / `t_post`, every layer | `03_extract_activations.py` | done |
-| 4. Geometry metrics (CCGP matrix, PS, §9b decomposition, nulls, text baselines) | `04_analyse.py` | done |
+| 4. Geometry metrics (CCGP matrix, §9b decomposition, PS, variance split, nulls, text baselines, H5 k-shot fixes, Bernardi dichotomies) | `04_analyse.py` | done |
 | 5. Figures and `summary.md` | `05_plot.py` | done |
 
 ## Run
@@ -75,9 +75,11 @@ pytest interplib/tests projects/context_shift_geometry/tests
 Read them with `interplib.store.load_store(path)`.
 
 Analysis results go under `results/<config>/` (gitignored):
-`<model>/{transfer,ps,variance,directions,null}.csv` (long format, one row
-per model × layer × position × preprocessing × ...), `lexical.csv`,
-`figures/*.png` and `summary.md`.
+`<model>/{transfer,ps,variance,directions,null,h5,dichotomy}.csv` (long
+format), `lexical.csv`, `h5_summary.csv`, `dichotomy_summary.csv`,
+`figures/*.png` and `summary.md`. Results record a fingerprint of the
+activations, settings and analysis code. Changing any of them reruns
+the analysis on the next `run_all.sh`; otherwise it's skipped.
 
 ## Analyses (`analysis.py`)
 
@@ -111,6 +113,27 @@ is fast enough for every layer:
 - **Nulls and baselines:** labels shuffled within topic × context
   (z-scored data, every 2nd layer), and TF-IDF and length-only
   classifiers run through the same transfer scheme.
+
+- **H5, predictive validity** (`analysis_h5.py`, spec §9.7). For every
+  context shift, give the monitor k = 5/10/20/50 labelled examples from
+  the new context and score each fix on held-out data: none,
+  recalibrate the threshold, retrain on the k examples, or pool them with
+  the source data. Then ask whether the decomposition, *estimated from
+  the same k examples*, predicts if recalibrating is enough. It's
+  compared with raw OOD accuracy, raw OOD AUROC and the cosine between
+  separately trained monitors. Scored two ways: cross-validated AUROC
+  (whole shifts held out), and the accuracy you get by following each
+  diagnostic's advice vs always recalibrating, always pooling, and the
+  oracle. Groups are split in half per repeat: the source monitor and
+  the k examples come from one half, scoring uses the other.
+- **Abstraction vs arbitrary groupings** (`analysis_dichotomy.py`,
+  Bernardi et al.). On the 16 stated-intent conditions (a clean 2⁴
+  design), CCGP for the four real variables, their six XORs, and 200
+  random balanced dichotomies (the null). A real variable is abstract if
+  its CCGP sits clearly above the random ones. In a factorised code the
+  XORs have *low* CCGP. Shattering dimensionality = mean decoding
+  accuracy over all dichotomies. Clause pairs (hence topics) are held out
+  as well as conditions.
 
 Tests plant each failure mode in synthetic data and check it's recovered
 (`interplib/tests/test_geometry_transfer.py`, `tests/test_analysis.py`).

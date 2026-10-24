@@ -23,6 +23,8 @@ import pandas as pd
 import yaml
 
 from projects.context_shift_geometry.analysis import AnalysisConfig
+from projects.context_shift_geometry.analysis_dichotomy import DichotomyConfig
+from projects.context_shift_geometry.analysis_h5 import H5Config
 from projects.context_shift_geometry.build import BuildConfig, build_prompts
 from projects.context_shift_geometry.materials import load_materials
 from projects.context_shift_geometry.validate import (
@@ -56,6 +58,8 @@ class PipelineConfig:
     validation: ValidationConfig
     extraction: ExtractionConfig
     analysis: AnalysisConfig
+    h5: H5Config
+    dichotomy: DichotomyConfig
     models: tuple[str, ...]
     tokenizer: str | None = None
     raw: dict = field(default_factory=dict, repr=False)
@@ -72,6 +76,10 @@ class PipelineConfig:
         return RESULTS / self.build.name
 
 
+def _tuples(d: dict) -> dict:
+    return {k: tuple(v) if isinstance(v, list) else v for k, v in d.items()}
+
+
 def load_config(path: Path) -> PipelineConfig:
     raw = yaml.safe_load(Path(path).read_text())
     return PipelineConfig(
@@ -79,8 +87,9 @@ def load_config(path: Path) -> PipelineConfig:
         build=BuildConfig(**raw["build"]),
         validation=ValidationConfig(**raw.get("validation", {})),
         extraction=ExtractionConfig(**raw.get("extraction", {})),
-        analysis=AnalysisConfig(**{k: tuple(v) if isinstance(v, list) else v
-                                   for k, v in raw.get("analysis", {}).items()}),
+        analysis=AnalysisConfig(**_tuples(raw.get("analysis", {}))),
+        h5=H5Config(**_tuples(raw.get("h5", {}))),
+        dichotomy=DichotomyConfig(**_tuples(raw.get("dichotomy", {}))),
         models=tuple(raw.get("models", [])),
         tokenizer=raw.get("tokenizer"),
         raw=raw,
@@ -355,13 +364,17 @@ def analyse_stage(cfg: PipelineConfig, models: tuple[str, ...] | None = None,
                   overwrite: bool = False) -> bool:
     """Geometry analyses for every model with complete activations, plus
     the text-only baselines (once). Writes results/<config>/<model>/*.csv."""
+    from interplib.store import load_store
     from projects.context_shift_geometry.analysis import analyse_model, lexical_baselines
+    from projects.context_shift_geometry.analysis_dichotomy import run_dichotomies
+    from projects.context_shift_geometry.analysis_h5 import run_h5
     from interplib.models import get_spec
 
     prompts = pd.read_json(cfg.prompts_dir / "prompts.jsonl", lines=True)
     out_root = cfg.results_dir
     out_root.mkdir(parents=True, exist_ok=True)
-    settings = json.dumps(asdict(cfg.analysis), sort_keys=True, default=list)
+    settings = json.dumps({"analysis": asdict(cfg.analysis), "h5": asdict(cfg.h5),
+                           "dichotomy": asdict(cfg.dichotomy)}, sort_keys=True, default=list)
     ok = True
     for key in models or cfg.models:
         spec = get_spec(key)
@@ -375,12 +388,21 @@ def analyse_stage(cfg: PipelineConfig, models: tuple[str, ...] | None = None,
         stamp = {"activations": json.loads(meta_path.read_text())["fingerprint"],
                  "settings": settings, "code": analysis_code_fingerprint()}
         stamp_path = out / "analysis_stamp.json"
-        if not overwrite and stamp_path.exists() and json.loads(stamp_path.read_text()) == stamp:
+        expected = ("transfer", "ps", "variance", "directions", "h5", "dichotomy")
+        complete = all((out / f"{n}.csv").exists() for n in expected)
+        if (not overwrite and complete and stamp_path.exists()
+                and json.loads(stamp_path.read_text()) == stamp):
             print(f"[analyse] {spec.key}: up to date -> {out}")
             continue
         print(f"[analyse] {spec.key} ...", flush=True)
         t0 = time.time()
         analyse_model(acts_dir, prompts, out, cfg.analysis)
+        acts, _, meta = load_store(acts_dir)
+        print(f"[analyse] {spec.key}: H5 (k-shot fixes) ...", flush=True)
+        run_h5(acts, meta, prompts, cfg.h5, cfg.analysis.n_jobs).to_csv(out / "h5.csv", index=False)
+        print(f"[analyse] {spec.key}: dichotomies (Bernardi CCGP) ...", flush=True)
+        run_dichotomies(acts, meta, prompts, cfg.dichotomy, cfg.analysis.n_jobs).to_csv(
+            out / "dichotomy.csv", index=False)
         stamp_path.write_text(json.dumps(stamp))
         print(f"[analyse] {spec.key}: done in {time.time() - t0:.0f}s -> {out}")
     lex_path = out_root / "lexical.csv"
