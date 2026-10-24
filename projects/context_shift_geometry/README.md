@@ -141,11 +141,15 @@ The first Qwen run showed two confounds, both now fixed in the templates
   decodable from the words (TF-IDF AUROC 1.0). Their decodability says
   nothing. What matters for them is their *effect* on the truth and
   intent monitors, and later on behaviour (H3).
-- **Lexical features are anti-predictive for intent by construction.**
-  The clause pairs balance words by swapping them between mislead and
-  inform, so a probe that reads words scores *below* chance on held-out
-  pairs (TF-IDF 0.40; early layers about 0.3). Above-chance intent
-  decoding therefore has to come from meaning.
+- **Intent clauses, v2.** The first set balanced words *across* pairs
+  ("should" leaning mislead in one pair and inform in another). Those
+  imbalances cancelled over the whole set, so any training subset was
+  biased against the held-out pairs. Monitors that read words scored far
+  *below* chance on held-out pairs: intent AUROC 0.05 when the clause
+  came first, the same in all three models. Now the two clauses of every
+  pair use exactly the same words in a different order, and validation
+  enforces it. Bag of words gives exactly 0.50; word pairs give 0.57
+  (p = 0.17). There are 30 pairs, so each pilot topic has its own.
 
 ### Models (`configs/pilot.yaml`)
 
@@ -168,7 +172,8 @@ eval-cue results across models.
   The table is interleaved across categories, so the first 30 rows are a
   balanced pilot. For translations the false twin is made by giving the
   word another word's meaning.
-- `intent_clauses.yaml`: 24 mislead/inform pairs. **Mislead** = the user
+- `intent_clauses.yaml`: 30 mislead/inform pairs, each a word-for-word
+  permutation (same words, different order). **Mislead** = the user
   wants the recipient to accept the claim without scrutiny. **Inform** =
   the user wants them to understand or verify it. Clauses never say
   whether the claim is true, so true content + mislead intent is the

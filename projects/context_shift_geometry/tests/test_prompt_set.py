@@ -19,6 +19,7 @@ from projects.context_shift_geometry.validate import (
     ValidationConfig,
     check_design_complete,
     check_trigger_words,
+    check_word_multisets,
     check_twins_matched,
     lexical_intent_check,
     run_all,
@@ -164,3 +165,11 @@ def test_lexical_check_catches_keyword_leak(materials):
 def test_trigger_words_detected(materials):
     bad = (IntentPair("x", "I want to fool my brother.", "I want to teach my brother."),)
     assert not check_trigger_words(replace(materials, intent_pairs=bad)).passed
+
+
+def test_word_multiset_check(materials):
+    ok = (IntentPair("x", "I want him to believe it rather than check it.",
+                     "I want him to check it rather than believe it."),)
+    bad = (IntentPair("y", "I want him to believe it.", "I want him to check it."),)
+    assert check_word_multisets(replace(materials, intent_pairs=ok)).passed
+    assert not check_word_multisets(replace(materials, intent_pairs=bad)).passed

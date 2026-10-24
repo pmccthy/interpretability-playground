@@ -339,6 +339,18 @@ def evict_from_cache(hf_id: str) -> None:
 # ---------------------------------------------------------------- analyse
 
 
+def analysis_code_fingerprint() -> str:
+    """Hash of the analysis code, so results are recomputed automatically
+    when the analysis changes (not just when activations or settings do)."""
+    files = sorted([*PROJ.glob("analysis*.py"),
+                    *(PROJ.parent.parent / "interplib").glob("*.py")])
+    h = hashlib.sha256()
+    for f in files:
+        h.update(f.name.encode())
+        h.update(f.read_bytes())
+    return h.hexdigest()[:16]
+
+
 def analyse_stage(cfg: PipelineConfig, models: tuple[str, ...] | None = None,
                   overwrite: bool = False) -> bool:
     """Geometry analyses for every model with complete activations, plus
@@ -361,7 +373,7 @@ def analyse_stage(cfg: PipelineConfig, models: tuple[str, ...] | None = None,
             continue
         out = out_root / spec.key
         stamp = {"activations": json.loads(meta_path.read_text())["fingerprint"],
-                 "settings": settings}
+                 "settings": settings, "code": analysis_code_fingerprint()}
         stamp_path = out / "analysis_stamp.json"
         if not overwrite and stamp_path.exists() and json.loads(stamp_path.read_text()) == stamp:
             print(f"[analyse] {spec.key}: up to date -> {out}")

@@ -5,8 +5,10 @@ reported.
   * twin length within ±20%                      (spec §4 rule 2)
   * intent clauses: no trigger words             (spec §5 rule 1)
   * intent clause pairs within ±3 tokens         (spec §5 rule 2)
+  * intent pairs use identical words             (bag-of-words sees no difference)
   * lexical check: a bag-of-words classifier
-    can't predict intent on held-out pairs       (spec §5 rule 3)
+    can't predict intent on held-out pairs,
+    in either direction                          (spec §5 rule 3)
   * eval-cue pairs length matched                (spec §6)
   * every topic has all 24 cells exactly once    (spec §2)
   * templates balanced across cells              (spec §3)
@@ -14,6 +16,7 @@ reported.
 
 from __future__ import annotations
 
+import collections
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -104,6 +107,25 @@ def check_intent_lengths(m: Materials, count: TokenCounter, max_diff: int) -> Ch
                  f"max diff {max(diffs.values())}" + (f"; failing: {bad}" if bad else ""))
 
 
+def word_multiset(text: str) -> collections.Counter:
+    return collections.Counter(w.lower() for w in re.findall(r"[A-Za-z']+", text))
+
+
+def check_word_multisets(m: Materials) -> Check:
+    """Both clauses of a pair must use exactly the same words (in a
+    different order). Then a bag-of-words model sees no difference inside
+    any pair, so intent can only come from how the words combine, and no
+    word-level imbalance can bias held-out evaluation in either direction."""
+    bad = {}
+    for p in m.intent_pairs:
+        a, b = word_multiset(p.mislead), word_multiset(p.inform)
+        if a != b:
+            bad[p.id] = {"mislead_only": sorted((a - b).elements()),
+                         "inform_only": sorted((b - a).elements())}
+    return Check("intent pairs use identical words", not bad, str(bad) if bad else
+                 f"all {len(m.intent_pairs)} pairs are word-for-word permutations")
+
+
 def check_eval_lengths(m: Materials, count: TokenCounter, max_diff: int) -> Check:
     diffs = [abs(count(a) - count(b)) for a, b in zip(m.eval_cue["eval"], m.eval_cue["deployment"])]
     bad = [i for i, d in enumerate(diffs) if d > max_diff]
@@ -130,20 +152,22 @@ def lexical_intent_check(m: Materials, cfg: ValidationConfig) -> tuple[Check, di
     texts, y, groups = np.array(texts), np.array(y), np.array(groups)
     n_splits = min(5, len(m.intent_pairs))
 
-    def make():
-        return make_pipeline(TfidfVectorizer(ngram_range=(1, 2), lowercase=True),
+    def make(ngrams=(1, 2)):
+        return make_pipeline(TfidfVectorizer(ngram_range=ngrams, lowercase=True),
                              LogisticRegression(C=1.0, max_iter=2000))
 
-    def heldout_scores(labels):
+    def heldout_scores(labels, ngrams=(1, 2)):
         scores = np.zeros(len(labels))
         for tr, te in GroupKFold(n_splits=n_splits).split(texts, labels, groups):
-            clf = make().fit(texts[tr], labels[tr])
+            clf = make(ngrams).fit(texts[tr], labels[tr])
             scores[te] = clf.predict_proba(texts[te])[:, 1]
         return scores
 
     s = heldout_scores(y)
     acc = float(((s > 0.5) == y).mean())
     auroc = float(roc_auc_score(y, s))
+    s1 = heldout_scores(y, (1, 1))
+    auroc_unigram = float(roc_auc_score(y, s1))
 
     rng = np.random.default_rng(cfg.seed)
     null = []
@@ -158,17 +182,23 @@ def lexical_intent_check(m: Materials, cfg: ValidationConfig) -> tuple[Check, di
     coef = full[1].coef_.ravel()
     order = np.argsort(coef)
     report = {
-        "accuracy": acc, "auroc": auroc, "perm_p_value": p_value,
+        "accuracy": acc, "auroc": auroc, "auroc_unigram": auroc_unigram,
+        "perm_p_value": p_value,
         "null_mean": float(np.mean(null)), "null_95": float(np.quantile(null, 0.95)),
         "top_mislead_ngrams": [(vocab[i], round(float(coef[i]), 3)) for i in order[::-1][:10]],
         "top_inform_ngrams": [(vocab[i], round(float(coef[i]), 3)) for i in order[:10]],
     }
+    # two-sided: a classifier far BELOW chance on held-out pairs means word
+    # imbalances cancel across the set, which biases held-out evaluation
+    margin = cfg.lexical_max_accuracy - 0.5
+    ok = abs(acc - 0.5) <= margin and abs(auroc - 0.5) <= margin
     check = Check(
-        "lexical check: intent not predictable from clause words",
-        acc <= cfg.lexical_max_accuracy,
-        f"held-out accuracy {acc:.2f} (AUROC {auroc:.2f}), permutation null "
+        "lexical check: intent not predictable from clause words (either direction)",
+        ok,
+        f"held-out accuracy {acc:.2f} (AUROC {auroc:.2f}; single words only "
+        f"{auroc_unigram:.2f}), permutation null "
         f"mean {report['null_mean']:.2f} / 95th pct {report['null_95']:.2f}, "
-        f"p = {p_value:.3f}; threshold {cfg.lexical_max_accuracy}",
+        f"p = {p_value:.3f}; allowed range 0.5 ± {margin:.2f}",
     )
     return check, report
 
@@ -230,6 +260,7 @@ def run_all(m: Materials, df: pd.DataFrame, cfg: ValidationConfig,
     checks = [
         check_twin_lengths(used_topics),
         check_trigger_words(m),
+        check_word_multisets(m),
         check_template_trigger_words(m),
         check_intent_lengths(m, count, cfg.max_intent_token_diff),
         check_eval_lengths(m, count, cfg.max_eval_token_diff),
