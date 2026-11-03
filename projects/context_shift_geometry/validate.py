@@ -228,6 +228,18 @@ def check_twins_matched(df: pd.DataFrame) -> Check:
                  f"{bad} unmatched groups")
 
 
+def check_templates_fixed_within_topic(df: pd.DataFrame) -> Check:
+    """Every prompt of a topic uses the same framing-template and eval-sentence
+    index, so no within-topic contrast is confounded with template wording.
+    (A template that varies with a factor inside topics, while cancelling
+    across topics, biases held-out monitors below chance.)"""
+    f = df.groupby("topic_id").framing_template_id.nunique()
+    e = df[df.eval_template_id != "none"].groupby("topic_id").eval_template_id.nunique()
+    bad = sorted(set(f.index[f > 1]) | set(e.index[e > 1]))
+    return Check("templates fixed within each topic (no factor-template confound)", not bad,
+                 f"topics with mixed templates: {bad or 'none'}")
+
+
 def check_clause_positions(df: pd.DataFrame) -> Check:
     """Clause position is one value per topic (shared by every contrast
     within it), balanced across topics, and no message ends on the quoted
@@ -267,6 +279,7 @@ def run_all(m: Materials, df: pd.DataFrame, cfg: ValidationConfig,
         lex_check,
         check_design_complete(df),
         check_twins_matched(df),
+        check_templates_fixed_within_topic(df),
         check_clause_positions(df),
         check_template_balance(df),
     ]

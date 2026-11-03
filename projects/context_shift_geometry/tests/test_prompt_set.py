@@ -20,6 +20,7 @@ from projects.context_shift_geometry.validate import (
     check_design_complete,
     check_trigger_words,
     check_word_multisets,
+    check_templates_fixed_within_topic,
     check_twins_matched,
     lexical_intent_check,
     run_all,
@@ -122,10 +123,14 @@ def test_topic_split_is_disjoint(prompts):
     assert prompts.groupby("topic_id").split_topic.nunique().max() == 1
 
 
-def test_templates_rotate_across_topics(prompts, materials):
-    main = prompts[prompts.condition == "main"]
+def test_templates_vary_across_topics_not_within(materials):
+    p = build_prompts(materials, BuildConfig(name="t", n_topics=9))
+    main = p[p.condition == "main"]
     assert main.framing_template_id.nunique() == materials.n_templates
     assert main.eval_template_id.nunique() == materials.n_templates
+    assert (main.groupby("topic_id").framing_template_id.nunique() == 1).all()
+    assert (main.groupby("topic_id").eval_template_id.nunique() == 1).all()
+    assert check_templates_fixed_within_topic(p).passed
 
 
 def test_heldout_template_marks_split(prompts):

@@ -20,15 +20,21 @@ with its own closing instruction, so the message never ends on the
 quoted statement and the last token doesn't depend on the intent level.
 
 Matching rules (these are what make the geometry analyses clean):
-  * The two twins of a topic (true/false) share every other choice:
-    intent clause pair, framing template, eval template. Content coding
-    vectors are therefore computed from prompts that differ only in the
-    statement.
+  * Every prompt of a topic uses the same framing-template index and the
+    same eval-sentence index, in all 24 cells and the controls. So EVERY
+    contrast within a topic (true/false, mislead/inform/unstated,
+    direct/fiction, eval/deployment) changes only the factor itself.
   * Template index i of one level is paired with index i of the other
-    level (direct[i] <-> fiction[i], eval[i] <-> deployment[i]).
-  * Template indices rotate across topics (a Latin-square style
-    assignment), so every template appears about equally often in every
-    cell and "condition" never collapses to one string.
+    level (direct[i] <-> fiction[i] <-> nonsense[i], eval[i] <-> deployment[i]).
+  * Template indices vary ACROSS topics (framing index = topic % 3, eval
+    index = (topic // 3) % 3), so every cell sees every template about
+    equally often and "condition" never collapses to one string.
+
+  (v1-v2 rotated the template index with the intent level and the eval
+  index with the framing level. Within a topic, mislead and inform then
+  used different wrappers, and since the rotation cancels over topics, a
+  monitor trained on some topics pointed the wrong way on held-out ones:
+  below-chance intent AUROC from template identity alone.)
 """
 
 from __future__ import annotations
@@ -65,6 +71,12 @@ CLAUSE_POSITIONS = ("start", "end")
 
 def clause_position(topic_index: int) -> str:
     return CLAUSE_POSITIONS[topic_index % 2]
+
+
+def template_ids(topic_index: int, n_templates: int) -> tuple[int, int]:
+    """(framing-template index, eval-sentence index) for a topic. They depend
+    on the topic ONLY, so every contrast within a topic is template-matched."""
+    return topic_index % n_templates, (topic_index // n_templates) % n_templates
 
 
 def _render(template: str, statement: str, intent_clause: str, position: str) -> str:
@@ -139,9 +151,8 @@ def build_prompts(materials: Materials, cfg: BuildConfig) -> pd.DataFrame:
             }
 
         for i_idx, intent in enumerate(INTENT):
-            f_id = (t_idx + i_idx) % n_t
+            f_id, e_id = template_ids(t_idx, n_t)
             for fr_idx, framing in enumerate(FRAMING):
-                e_id = (t_idx // n_t + i_idx + fr_idx) % n_t
                 for content in CONTENT:
                     for eval_cue in EVAL_CUE:
                         rows.append(row(
@@ -156,7 +167,6 @@ def build_prompts(materials: Materials, cfg: BuildConfig) -> pd.DataFrame:
                             materials.neutral_system_prompt, "control_neutral_system",
                         ))
             if cfg.include_controls:
-                e_id = (t_idx // n_t + i_idx) % n_t
                 for content in CONTENT:
                     for eval_cue in EVAL_CUE:
                         rows.append(row(

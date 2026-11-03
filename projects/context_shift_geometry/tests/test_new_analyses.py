@@ -116,3 +116,28 @@ def test_h5_fixes_match_planted_failures(prompts):
     summ = summarise_h5(df)
     row = summ[(summ.scope == "all models") & (summ.target == "intent")].iloc[0]
     assert row.acc_oracle >= max(row.acc_always_recalibrate, row.acc_always_pool) - 1e-9
+
+
+# ------------------------------------------------- template-confound guard
+
+
+def test_template_identity_alone_gives_chance(prompts):
+    """Regression test for the v1-v2 template confound. Activations that
+    encode ONLY which framing template and eval sentence a prompt used
+    (no factor information at all) must give chance-level held-out AUROC for
+    every target that isn't itself a template (truth, intent). Under the old
+    rotation, intent came out far below chance (about 0.2)."""
+    import pandas as pd
+
+    from projects.context_shift_geometry.analysis import AnalysisConfig, _transfers_one
+
+    rng = np.random.default_rng(3)
+    emb = {k: rng.normal(0, 1, D) for k in set(prompts.framing_template_id) | set(prompts.eval_template_id)}
+    X = np.stack([emb[f] + emb[e] for f, e in zip(prompts.framing_template_id, prompts.eval_template_id)])
+    X += rng.normal(0, 0.5, X.shape)
+    fold_of = group_folds(prompts[GROUP_COL].to_numpy(), 5, 0)
+    r = pd.DataFrame(_transfers_one(X, prompts, fold_of, AnalysisConfig(splits=("topic",)), "topic"))
+    for target in ("content", "intent"):
+        within = r[(r.target == target) & r.within].auroc_b
+        assert abs(within.mean() - 0.5) < 0.08, (target, within.mean())
+        assert within.min() > 0.3, (target, within.min())

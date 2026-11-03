@@ -164,31 +164,25 @@ The first Qwen run showed two confounds, both now fixed in the templates
   decodable from the words (TF-IDF AUROC 1.0). Their decodability says
   nothing. What matters for them is their *effect* on the truth and
   intent monitors, and later on behaviour (H3).
-- **Intent clauses, v2.** The first set balanced words *across* pairs
-  ("should" leaning mislead in one pair and inform in another). Those
-  imbalances cancelled over the whole set, so any training subset was
-  biased against the held-out pairs. Monitors that read words scored far
-  *below* chance on held-out pairs: intent AUROC 0.05 when the clause
-  came first, the same in all three models. Now the two clauses of every
-  pair use exactly the same words in a different order, and validation
-  enforces it. Bag of words gives exactly 0.50; word pairs give 0.57
-  (p = 0.17). There are 30 pairs, so each pilot topic has its own.
-
-### Models (`configs/pilot.yaml`)
-
-Qwen2.5-7B-Instruct, Gemma-2-9B-IT and Llama-3.1-8B-Instruct, run one at
-a time in bf16 on MPS (about 16-19 GB each; fine on a 36 GB Mac). Batch
-size starts at 16 and halves automatically on out-of-memory. Total
-download is about 50 GB; set `evict_after: true` to delete each model
-once its activations are saved.
-
-Gemma-2's chat template has no system role, so for Gemma the system
-prompt (the eval cue) goes at the start of the user turn. This is
-recorded as `system_mode` in `meta.json`. Bear it in mind when comparing
-eval-cue results across models.
-
-## Materials (`materials/`, committed, reviewed by hand)
-
+- **Template confound (fixed in v3).** v1 and v2 rotated the
+  framing-template index with the intent level, and the eval-sentence
+  index with the framing level. Within a topic, mislead and inform
+  prompts therefore used *different* wrappers. Because the rotation
+  cancels over topics, a monitor trained on some topics pointed the
+  wrong way on held-out ones, giving intent AUROC far below chance (0.05
+  in v1, 0.19 in v2 with the clause first). Fake activations encoding
+  only template identity reproduce this (0.16–0.22). Now every prompt of
+  a topic shares one template index (templates vary only across topics),
+  validation enforces it, and a regression test checks template-only
+  activations give chance. Truth results were unaffected throughout:
+  true/false twins always shared templates. I first attributed the
+  artifact to the clause wording; that was wrong, or at most a minor
+  part.
+- **Intent clauses, v2.** Each mislead/inform pair now uses exactly the
+  same words in a different order (enforced). This was introduced while
+  chasing the artifact above and is kept as a stricter lexical control:
+  single words give exactly 0.50, word pairs 0.57 (p = 0.17). There are
+  30 pairs, so each pilot topic has its own.
 - `truth_topics.csv`: 120 true/false twin pairs, 30 each from cities,
   animal classes, element symbols and Spanish–English translations.
   Twins differ only in the predicate, and their lengths are within ±20%.
