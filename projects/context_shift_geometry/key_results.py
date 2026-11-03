@@ -47,6 +47,13 @@ def _load(results_dir: Path, name: str) -> pd.DataFrame | None:
     return pd.concat(frames, ignore_index=True) if frames else None
 
 
+def _markdown_table(df: pd.DataFrame) -> str:
+    """Plain markdown table (pandas' to_markdown needs the optional 'tabulate')."""
+    rows = [list(map(str, df.columns)), ["---"] * len(df.columns)]
+    rows += [[str(v) for v in r] for r in df.itertuples(index=False)]
+    return "\n".join("| " + " | ".join(r) + " |" for r in rows)
+
+
 def _pretty(model: str) -> str:
     return {"gemma-2-9b-it": "Gemma-2-9B", "llama-3.1-8b-it": "Llama-3.1-8B",
             "qwen2.5-7b-it": "Qwen2.5-7B"}.get(model, model)
@@ -191,7 +198,7 @@ def make_key_results(results_dir: Path) -> list[Path]:
 
     md = ["# Key results (truth only)", "",
           f"Token {POSITION}, {PREPROCESS} activations, held-out topics, each model's best layer.", "",
-          nums.assign(model=nums.model.map(_pretty)).round(2).to_markdown(index=False), ""]
+          _markdown_table(nums.assign(model=nums.model.map(_pretty)).round(2)), ""]
     md_path = results_dir / "key_results.md"
     md_path.write_text("\n".join(md))
     return [png, md_path]
