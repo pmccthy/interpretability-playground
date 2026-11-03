@@ -406,9 +406,13 @@ def analyse_stage(cfg: PipelineConfig, models: tuple[str, ...] | None = None,
         stamp_path.write_text(json.dumps(stamp))
         print(f"[analyse] {spec.key}: done in {time.time() - t0:.0f}s -> {out}")
     lex_path = out_root / "lexical.csv"
-    if overwrite or not lex_path.exists():
+    lex_stamp = out_root / "lexical_stamp.txt"
+    prompts_hash = file_sha256(cfg.prompts_dir / "prompts.jsonl")[:16]
+    stale = not lex_stamp.exists() or lex_stamp.read_text().strip() != prompts_hash
+    if overwrite or not lex_path.exists() or stale:
         print("[analyse] text-only baselines ...", flush=True)
         lexical_baselines(prompts, cfg.analysis).to_csv(lex_path, index=False)
+        lex_stamp.write_text(prompts_hash)
     return ok
 
 
