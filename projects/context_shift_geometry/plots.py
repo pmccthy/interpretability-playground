@@ -467,8 +467,11 @@ def make_all(results_dir: Path, preprocess: str = "zscore") -> list[Path]:
         p = fig_dir / "dichotomies.png"
         fig_dichotomies(dsum, res["dichotomy"], p)
         paths.append(p)
+    from projects.context_shift_geometry.geometry_overview import plot_overview
     from projects.context_shift_geometry.key_results import make_key_results
     paths += make_key_results(results_dir)
+    for pos in ("t_inst", "t_post"):
+        paths += plot_overview(results_dir, pos)
     (results_dir / "summary.md").write_text(summary_md(res, preprocess) + "\n"
                                             + summary_extra_md(res, h5s, dsum))
     paths.append(results_dir / "summary.md")
