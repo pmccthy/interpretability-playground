@@ -424,8 +424,8 @@ def summary_extra_md(res, h5s, dsum) -> str:
                   "| target | k | none | recalibrate | retrain | pool | follow §9b label | oracle | "
                   + " | ".join(f"predicts 'recal. enough': {n}" for n in FEATURE_SETS_NAMES) + " |",
                   "|---" * (8 + len(FEATURE_SETS_NAMES)) + "|"]
-        for r in h5s[h5s.scope == "all models"].sort_values(["target", "k"]).itertuples(index=False):
-            r = r._asdict() if hasattr(r, "_asdict") else dict(r)
+        # to_dict, not itertuples: column names with brackets get renamed in namedtuples
+        for r in h5s[h5s.scope == "all models"].sort_values(["target", "k"]).to_dict("records"):
             preds = " | ".join(f"{r.get(f'pred_auroc[{n}]', float('nan')):.2f}" for n in FEATURE_SETS_NAMES)
             lines.append(f"| {LABEL[r['target']]} | {r['k']} | {r['acc_always_none']:.2f} | "
                          f"{r['acc_always_recalibrate']:.2f} | {r['acc_always_retrain']:.2f} | "
@@ -467,6 +467,8 @@ def make_all(results_dir: Path, preprocess: str = "zscore") -> list[Path]:
         p = fig_dir / "dichotomies.png"
         fig_dichotomies(dsum, res["dichotomy"], p)
         paths.append(p)
+    from projects.context_shift_geometry.key_results import make_key_results
+    paths += make_key_results(results_dir)
     (results_dir / "summary.md").write_text(summary_md(res, preprocess) + "\n"
                                             + summary_extra_md(res, h5s, dsum))
     paths.append(results_dir / "summary.md")
