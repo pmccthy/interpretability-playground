@@ -10,15 +10,38 @@ eval cue, each binary), a clean 2^4 design. Every balanced dichotomy
   xor        the six pairwise XORs (e.g. true-direct + false-fiction vs the
              rest). A factorised code gives these LOW CCGP; a conjunctive or
              very high-dimensional code can give them high CCGP too.
-  random     random balanced dichotomies: the null distribution. A semantic
-             variable is abstract if its CCGP sits clearly above these.
+  random     random balanced dichotomies: Bernardi's null distribution. A
+             semantic variable is abstract if its CCGP sits clearly above
+             these.
+  random_balanced
+             random dichotomies that split every framing x eval-cue block
+             evenly (2 of its 4 conditions on each side). Framing and eval
+             cue are fixed sentences that any decoder reads trivially, so
+             ordinary random dichotomies that happen to line up with them get
+             high CCGP and inflate the null. This null removes that: it's the
+             fair comparison for truth and intent, which are themselves
+             balanced within every block.
 
 CCGP: train a difference-of-means decoder on all but one condition from
 each side, test on the two held-out conditions; averaged over (a sample
-of) held-out pairs. Shattering dimensionality (SD): ordinary decoding
+of) held-out pairs. Scored two ways: accuracy at the decoder's threshold
+(Bernardi's original; penalises midpoint shifts between conditions) and
+AUROC (threshold-free: does the decoder still rank the held-out
+conditions correctly?). Shattering dimensionality (SD): ordinary decoding
 accuracy (no condition held out) averaged over the dichotomies, the
 "how separable is anything" reference. Both also hold out groups (clause
 pairs, hence topics) so a decoder can't lean on item identity.
+
+Minimal-pair CCGP (ccgp_mp): the same, but only over held-out pairs that
+differ in exactly ONE design factor (for the truth dichotomy: a true and a
+false condition identical in intent, framing and eval cue). With arbitrary
+held-out pairs, the training set becomes lopsided in the factors the pair
+differs on (e.g. one fewer direct condition on the "true" side), so when a
+nuisance factor is much larger than the target (framing here), the decoder
+partly learns that factor and gets the held-out pair backwards: CCGP falls
+below chance for every dichotomy. Holding out minimal pairs keeps training
+balanced. Random dichotomies get the same treatment (their held-out pairs
+that differ in one factor), so the null is comparable.
 
 Fast path: per (condition, fold) sums are precomputed, so each decoder
 fit is a few vector additions.
@@ -33,6 +56,7 @@ import numpy as np
 import pandas as pd
 
 from interplib.geometry import class_conditions
+from interplib.transfer import auroc
 from projects.context_shift_geometry.analysis import (
     GROUP_COL,
     group_folds,
@@ -49,6 +73,7 @@ LABEL = {"content": "truth", "intent": "intent", "framing": "framing", "eval_cue
 @dataclass(frozen=True)
 class DichotomyConfig:
     n_random: int = 200
+    n_random_balanced: int = 200
     max_pairs: int = 16          # held-out condition pairs sampled per dichotomy (of 64)
     n_folds: int = 5
     layer_stride: int = 2
@@ -68,8 +93,9 @@ def condition_ids(prompts: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     return rows, cond
 
 
-def make_dichotomies(n_random: int, seed: int) -> list[dict]:
-    """Semantic, XOR and random balanced dichotomies as sets of class-1 conditions."""
+def make_dichotomies(n_random: int, seed: int, n_random_balanced: int = 0) -> list[dict]:
+    """Semantic, XOR, random and block-balanced random dichotomies, as sets
+    of class-1 conditions."""
     out, seen = [], set()
 
     def add(kind, name, class1):
@@ -91,6 +117,16 @@ def make_dichotomies(n_random: int, seed: int) -> list[dict]:
     while sum(d["kind"] == "random" for d in out) < n_random and tries < 50 * n_random:
         tries += 1
         add("random", f"random {tries}", rng.permutation(N_COND)[: N_COND // 2].tolist())
+    # blocks = framing x eval-cue combinations (bits 2 and 3), 4 conditions each
+    blocks = {}
+    for c in range(N_COND):
+        blocks.setdefault((bit(c, 2), bit(c, 3)), []).append(c)
+    tries = 0
+    while (sum(d["kind"] == "random_balanced" for d in out) < n_random_balanced
+           and tries < 50 * max(n_random_balanced, 1)):
+        tries += 1
+        class1 = [c for b in blocks.values() for c in rng.permutation(b)[:2]]
+        add("random_balanced", f"balanced {tries}", class1)
     return out
 
 
@@ -128,7 +164,16 @@ def dichotomy_layer(X: np.ndarray, cond: np.ndarray, fold: np.ndarray,
         pairs = [(a, b) for a in c0 for b in c1]
         if cfg.max_pairs and len(pairs) > cfg.max_pairs:
             pairs = [pairs[i] for i in rng.choice(len(pairs), cfg.max_pairs, replace=False)]
-        ccgp = []
+        ccgp, ccgp_auc, mp_auc = [], [], []
+        hamming1 = [(a, b) for a in c0 for b in c1 if bin(int(a) ^ int(b)).count("1") == 1]
+        for a, b in hamming1:
+            tr1, tr0 = np.setdiff1d(c1, [b]), np.setdiff1d(c0, [a])
+            for k in all_folds:
+                w, thr = _dom(S, N, tr1, tr0, all_folds != k)
+                te = ((cond == a) | (cond == b)) & (fold == k)
+                s = X[te] @ w
+                yt = y[te]
+                mp_auc.append(auroc(s[yt == 1], s[yt == 0]))
         for a, b in pairs:
             tr1, tr0 = np.setdiff1d(c1, [b]), np.setdiff1d(c0, [a])
             for k in all_folds:
@@ -137,15 +182,19 @@ def dichotomy_layer(X: np.ndarray, cond: np.ndarray, fold: np.ndarray,
                 s = X[te] @ w
                 yt = y[te]
                 ccgp.append(((s[yt == 1] > thr).mean() + (s[yt == 0] <= thr).mean()) / 2)
-        sd = []
+                ccgp_auc.append(auroc(s[yt == 1], s[yt == 0]))
+        sd, sd_auc = [], []
         for k in all_folds:
             w, thr = _dom(S, N, c1, c0, all_folds != k)
             te = fold == k
             s = X[te] @ w
             yt = y[te]
             sd.append(((s[yt == 1] > thr).mean() + (s[yt == 0] <= thr).mean()) / 2)
+            sd_auc.append(auroc(s[yt == 1], s[yt == 0]))
         out.append({"kind": d["kind"], "dichotomy": d["name"],
-                    "ccgp": float(np.mean(ccgp)), "decoding": float(np.mean(sd))})
+                    "ccgp": float(np.mean(ccgp)), "ccgp_auroc": float(np.nanmean(ccgp_auc)),
+                    "ccgp_mp": float(np.nanmean(mp_auc)) if mp_auc else np.nan,
+                    "decoding": float(np.mean(sd)), "decoding_auroc": float(np.nanmean(sd_auc))})
     return out
 
 
@@ -156,7 +205,7 @@ def run_dichotomies(acts: np.ndarray, meta: dict, prompts: pd.DataFrame,
     rows, cond = condition_ids(prompts)
     fold_of = group_folds(prompts[GROUP_COL].to_numpy(), cfg.n_folds, cfg.seed)
     fold = np.array([fold_of[g] for g in prompts[GROUP_COL].to_numpy()[rows]])
-    dich = make_dichotomies(cfg.n_random, cfg.seed)
+    dich = make_dichotomies(cfg.n_random, cfg.seed, cfg.n_random_balanced)
     n_layers = acts.shape[1]
     layers = list(range(0, n_layers, cfg.layer_stride))
     if layers[-1] != n_layers - 1:
@@ -176,19 +225,49 @@ def run_dichotomies(acts: np.ndarray, meta: dict, prompts: pd.DataFrame,
     return df
 
 
+def _pct(null: np.ndarray, x: float) -> float:
+    if not len(null):
+        return float("nan")
+    return float(100 * ((null < x).mean() + 0.5 * (null == x).mean()))
+
+
 def summarise_dichotomies(df: pd.DataFrame) -> pd.DataFrame:
-    """Per model x position x layer: each semantic/xor dichotomy's CCGP,
-    its percentile among random dichotomies, and shattering dimensionality
-    (mean decoding accuracy over all dichotomies)."""
+    """Per model x position x layer: each semantic/xor dichotomy's CCGP
+    (accuracy and AUROC), its percentile among random dichotomies and among
+    block-balanced random dichotomies, and shattering dimensionality (mean
+    decoding over the ordinary random dichotomies)."""
     rows = []
+    has_auc = "ccgp_auroc" in df.columns
     for (m, pos, layer), g in df.groupby(["model", "position", "layer"]):
-        rnd = g[g.kind == "random"].ccgp.to_numpy()
-        sd = g.decoding.mean()
-        for r in g[g.kind != "random"].itertuples():
-            pct = 100 * ((rnd < r.ccgp).mean() + 0.5 * (rnd == r.ccgp).mean()) if len(rnd) else np.nan
-            rows.append({"model": m, "position": pos, "layer": layer, "depth": r.depth,
-                         "kind": r.kind, "dichotomy": r.dichotomy, "ccgp": r.ccgp,
-                         "decoding": r.decoding, "ccgp_pct_vs_random": pct,
-                         "random_ccgp_95": float(np.quantile(rnd, 0.95)) if len(rnd) else np.nan,
-                         "shattering_dim": sd})
+        rnd, bal = g[g.kind == "random"], g[g.kind == "random_balanced"]
+        for r in g[~g.kind.isin(["random", "random_balanced"])].to_dict("records"):
+            row = {"model": m, "position": pos, "layer": layer, "depth": r["depth"],
+                   "kind": r["kind"], "dichotomy": r["dichotomy"], "ccgp": r["ccgp"],
+                   "decoding": r["decoding"],
+                   "ccgp_pct_vs_random": _pct(rnd.ccgp.to_numpy(), r["ccgp"]),
+                   "random_ccgp_95": float(rnd.ccgp.quantile(0.95)) if len(rnd) else np.nan,
+                   "shattering_dim": float(rnd.decoding.mean()) if len(rnd) else np.nan}
+            if has_auc:
+                row.update({
+                    "ccgp_auroc": r["ccgp_auroc"],
+                    "auroc_pct_vs_random": _pct(rnd.ccgp_auroc.to_numpy(), r["ccgp_auroc"]),
+                    "auroc_pct_vs_balanced": _pct(bal.ccgp_auroc.to_numpy(), r["ccgp_auroc"]),
+                    "random_auroc_95": float(rnd.ccgp_auroc.quantile(0.95)) if len(rnd) else np.nan,
+                    "balanced_auroc_95": float(bal.ccgp_auroc.quantile(0.95)) if len(bal) else np.nan,
+                    "balanced_auroc_05": float(bal.ccgp_auroc.quantile(0.05)) if len(bal) else np.nan,
+                    "random_auroc_05": float(rnd.ccgp_auroc.quantile(0.05)) if len(rnd) else np.nan,
+                    "shattering_dim_auroc": float(rnd.decoding_auroc.mean()) if len(rnd) else np.nan,
+                })
+            if "ccgp_mp" in df.columns:
+                rmp, bmp = rnd.ccgp_mp.dropna().to_numpy(), bal.ccgp_mp.dropna().to_numpy()
+                row.update({
+                    "ccgp_mp": r["ccgp_mp"],
+                    "mp_pct_vs_random": _pct(rmp, r["ccgp_mp"]),
+                    "mp_pct_vs_balanced": _pct(bmp, r["ccgp_mp"]),
+                    "random_mp_95": float(np.quantile(rmp, 0.95)) if len(rmp) else np.nan,
+                    "balanced_mp_95": float(np.quantile(bmp, 0.95)) if len(bmp) else np.nan,
+                    "random_mp_05": float(np.quantile(rmp, 0.05)) if len(rmp) else np.nan,
+                    "balanced_mp_05": float(np.quantile(bmp, 0.05)) if len(bmp) else np.nan,
+                })
+            rows.append(row)
     return pd.DataFrame(rows)

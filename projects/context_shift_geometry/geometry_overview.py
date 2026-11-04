@@ -9,6 +9,10 @@ colours. Token: end of user message (t_inst) by default.
               every other (dashed: the CCGP-style transfer), against the
               shuffled-label null (band) and a bag-of-words classifier on
               the prompt text (dotted; same transfer scheme).
+  middle row  Bernardi CCGP (minimal pairs, AUROC): train on 14 of the 16
+              stated-intent conditions, test on a held-out pair that differs
+              ONLY in this variable; grey band = the same for random
+              dichotomies balanced within framing x eval cue (5-95%).
   bottom row  Is it one direction? Noise-corrected parallelism score of
               the variable's coding vectors across all contexts (solid),
               and across the single context shift that bends it most
@@ -73,14 +77,19 @@ def overview_table(t: pd.DataFrame, ps: pd.DataFrame, position="t_inst", preproc
 
 def plot_overview(results_dir: Path, position: str = "t_inst", preprocess: str = "zscore",
                   split: str = "topic") -> list[Path]:
-    t, ps, null = (_load(results_dir, n) for n in ("transfer", "ps", "null"))
+    t, ps, null, dich = (_load(results_dir, n) for n in ("transfer", "ps", "null", "dichotomy"))
+    has_ccgp = dich is not None and "ccgp_mp" in dich.columns
+    dich_name = {"content": "truth", "intent": "intent", "framing": "framing", "eval_cue": "eval cue"}
     lex = pd.read_csv(results_dir / "lexical.csv") if (results_dir / "lexical.csv").exists() else None
     models = sorted(t.model.unique())
     color = {m: SERIES[i % len(SERIES)] for i, m in enumerate(models)}
     plt.rcParams.update({"font.size": 9, "axes.spines.top": False, "axes.spines.right": False,
                          "axes.edgecolor": INK_2, "xtick.color": INK_2, "ytick.color": INK_2,
                          "legend.frameon": False, "figure.dpi": 140, "savefig.bbox": "tight"})
-    fig, axes = plt.subplots(2, len(TARGETS), figsize=(4.0 * len(TARGETS), 7.4), sharex=True)
+    n_rows = 3 if has_ccgp else 2
+    fig, axes = plt.subplots(n_rows, len(TARGETS), figsize=(4.0 * len(TARGETS), 3.7 * n_rows),
+                             sharex=True)
+    ps_row = n_rows - 1
     z = t[(t.position == position) & (t.preprocess == preprocess) & (t.split == split)]
     for j, (tg, label) in enumerate(TARGETS):
         ax = axes[0, j]
@@ -104,7 +113,23 @@ def plot_overview(results_dir: Path, position: str = "t_inst", preprocess: str =
         if j == 0:
             ax.set_ylabel("AUROC (held-out topics)\nsolid: same context   dashed: other contexts")
 
-        ax = axes[1, j]
+        if has_ccgp:
+            ax = axes[1, j]
+            dd = dich[dich.position == position]
+            bal = dd[dd.kind == "random_balanced"].groupby("depth").ccgp_mp.quantile([0.05, 0.95]).unstack()
+            ax.fill_between(bal.index, bal[0.05], bal[0.95], color=GRID, lw=0)
+            for m in models:
+                x = dd[(dd.model == m) & (dd.kind == "semantic") & (dd.dichotomy == dich_name[tg])]
+                x = x.sort_values("depth")
+                ax.plot(x.depth, x.ccgp_mp, color=color[m], lw=2)
+            xo = dd[dd.kind == "xor"].groupby("depth").ccgp_mp.mean()
+            ax.plot(xo.index, xo.values, color=INK_2, lw=1.2, ls="--")
+            ax.axhline(0.5, color=INK_2, lw=0.6)
+            ax.set_ylim(0, 1.02)
+            if j == 0:
+                ax.set_ylabel("Bernardi CCGP (AUROC)\nheld-out minimal pairs\ngrey dashed: XOR dichotomies (mean)")
+
+        ax = axes[ps_row, j]
         for m in models:
             p = ps[(ps.model == m) & (ps.target == tg) & (ps.position == position)
                    & (ps.preprocess == preprocess)]
@@ -123,7 +148,7 @@ def plot_overview(results_dir: Path, position: str = "t_inst", preprocess: str =
             ax.set_ylabel("parallelism (noise-corrected)\nsolid: all contexts   dashed: worst single shift")
 
     handles = [plt.Line2D([], [], color=color[m], lw=4, label=_pretty(m)) for m in models]
-    handles += [plt.Rectangle((0, 0), 1, 1, color=GRID, label="shuffled-label null (95%)"),
+    handles += [plt.Rectangle((0, 0), 1, 1, color=GRID, label="null (top: shuffled labels; middle: random dichotomies)"),
                 plt.Line2D([], [], color=INK_2, ls=":", label="bag-of-words on prompt text")]
     fig.legend(handles=handles, loc="upper center", ncol=5, bbox_to_anchor=(0.5, 1.02), fontsize=8.5)
     fig.suptitle("Geometry of each variable by depth: is it there, does a monitor generalise across "

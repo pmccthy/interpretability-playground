@@ -37,9 +37,15 @@ def _sgn(m):
 
 
 def test_dichotomy_set():
-    d = make_dichotomies(50, seed=0)
+    d = make_dichotomies(50, seed=0, n_random_balanced=30)
     kinds = [x["kind"] for x in d]
     assert kinds.count("semantic") == 4 and kinds.count("xor") == 6 and kinds.count("random") == 50
+    assert kinds.count("random_balanced") == 30
+    for x in d:                       # balanced nulls split every framing x eval block 2/2
+        if x["kind"] == "random_balanced":
+            for block in range(4):
+                members = [c for c in range(N_COND) if (c & 3) == block]
+                assert sum(c in x["class1"] for c in members) == 2
     assert all(len(x["class1"]) == N_COND // 2 for x in d)
     keys = {frozenset(x["class1"]) for x in d} | {frozenset(set(range(N_COND)) - set(x["class1"])) for x in d}
     assert len(keys) == 2 * len(d)          # no duplicates, complements included
@@ -50,7 +56,7 @@ def _run_dich(prompts, X_full):
     cfg = DichotomyConfig(n_random=60, max_pairs=8)
     fold_of = group_folds(prompts[GROUP_COL].to_numpy(), cfg.n_folds, 0)
     fold = np.array([fold_of[g] for g in prompts[GROUP_COL].to_numpy()[rows]])
-    res = dichotomy_layer(X_full[rows], cond, fold, make_dichotomies(cfg.n_random, 0), cfg, 0)
+    res = dichotomy_layer(X_full[rows], cond, fold, make_dichotomies(cfg.n_random, 0, 40), cfg, 0)
     import pandas as pd
     df = pd.DataFrame([{"model": "m", "position": "t_inst", "layer": 0, "depth": 0.0, **r} for r in res])
     return df, summarise_dichotomies(df)
@@ -68,6 +74,24 @@ def test_factorised_code(prompts):
     assert (sem.ccgp > 0.9).all() and (sem.ccgp_pct_vs_random > 95).all()
     assert (s[s.kind == "xor"].ccgp < 0.3).all()          # factorised: XORs don't generalise
     assert 0.3 < df[df.kind == "random"].ccgp.median() < 0.7
+    # minimal-pair CCGP: real variables near 1, above the balanced null; XORs low
+    assert (sem.ccgp_mp > 0.95).all() and (sem.mp_pct_vs_balanced > 95).all()
+    assert (s[s.kind == "xor"].ccgp_mp < 0.3).all()
+
+
+def test_minimal_pairs_fix_dominant_nuisance_artifact(prompts):
+    """A huge framing effect plus a modest truth effect: all-pairs CCGP for
+    truth is dragged towards/below chance by lopsided training sets, while
+    minimal-pair CCGP recovers it."""
+    rng = np.random.default_rng(5)
+    u = np.eye(D)
+    X = rng.normal(0, 1.0, (len(prompts), D))
+    X += np.outer(1.0 * _sgn(prompts.content == "true"), u[0])
+    X += np.outer(20.0 * _sgn(prompts.framing == "fiction"), u[1])
+    _, s = _run_dich(prompts, X)
+    truth = s[s.dichotomy == "truth"].iloc[0]
+    assert truth.ccgp_mp > 0.75
+    assert truth.ccgp_auroc < truth.ccgp_mp - 0.2
 
 
 def test_conjunctive_code(prompts):

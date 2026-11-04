@@ -322,6 +322,11 @@ def summary_md(res, preprocess: str, position="t_inst", split="topic") -> str:
 
 
 def fig_dichotomies(dich_summary: pd.DataFrame, dich: pd.DataFrame, out: Path):
+    """Bernardi CCGP by depth. Uses minimal-pair CCGP (AUROC) when available:
+    held-out pairs differing only in the variable, which avoids the
+    lopsided-training artifact of arbitrary held-out pairs."""
+    col = "ccgp_mp" if "ccgp_mp" in dich.columns else "ccgp"
+    null_kind = "random_balanced" if (dich.kind == "random_balanced").any() else "random"
     models = sorted(dich.model.unique())
     positions = sorted(dich.position.unique())
     fig, axes = plt.subplots(len(positions), len(models), figsize=(3.8 * len(models), 3.0 * len(positions)),
@@ -329,30 +334,28 @@ def fig_dichotomies(dich_summary: pd.DataFrame, dich: pd.DataFrame, out: Path):
     for i, pos in enumerate(positions):
         for j, m in enumerate(models):
             ax = axes[i, j]
-            r = dich[(dich.model == m) & (dich.position == pos) & (dich.kind == "random")]
-            band = r.groupby("depth").ccgp.quantile([0.05, 0.95]).unstack()
+            r = dich[(dich.model == m) & (dich.position == pos) & (dich.kind == null_kind)]
+            band = r.groupby("depth")[col].quantile([0.05, 0.95]).unstack()
             ax.fill_between(band.index, band[0.05], band[0.95], color=GRID, lw=0,
                             label="random dichotomies (5-95%)")
             s = dich_summary[(dich_summary.model == m) & (dich_summary.position == pos)]
             for k, name in enumerate(["truth", "intent", "framing", "eval cue"]):
                 x = s[s.dichotomy == name].sort_values("depth")
-                ax.plot(x.depth, x.ccgp, color=SERIES[k], label=name)
-            x = s[s.kind == "xor"].groupby("depth").ccgp.mean()
+                ax.plot(x.depth, x[col], color=SERIES[k], label=name)
+            x = s[s.kind == "xor"].groupby("depth")[col].mean()
             ax.plot(x.index, x.values, color=INK_2, ls="--", lw=1.4, label="XOR dichotomies (mean)")
-            sd = s.groupby("depth").shattering_dim.first()
-            ax.plot(sd.index, sd.values, color=INK, ls=":", lw=1.4, label="shattering dim. (decoding)")
             ax.axhline(0.5, color=INK_2, lw=0.6)
             ax.set_ylim(0, 1.02)
             if i == 0:
                 ax.set_title(m, color=INK)
             if j == 0:
-                ax.set_ylabel(f"{pos}\nCCGP (held-out conditions)")
+                ax.set_ylabel(f"{pos}\nCCGP ({'minimal pairs, AUROC' if col == 'ccgp_mp' else 'accuracy'})")
             if i == len(positions) - 1:
                 ax.set_xlabel("relative depth")
-    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="upper center", ncol=4,
-               bbox_to_anchor=(0.5, 1.05))
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="upper center", ncol=3,
+               bbox_to_anchor=(0.5, 1.07))
     fig.suptitle("Abstraction (Bernardi et al.): do the real variables generalise to held-out "
-                 "conditions better than arbitrary groupings?", y=1.09, color=INK)
+                 "conditions better than arbitrary groupings?", y=1.11, color=INK)
     fig.savefig(out)
     plt.close(fig)
 
@@ -408,16 +411,23 @@ def fig_h5(h5s: pd.DataFrame, out: Path):
 def summary_extra_md(res, h5s, dsum) -> str:
     lines = []
     if dsum is not None and len(dsum):
+        mp = "ccgp_mp" in dsum.columns
+        col = "ccgp_mp" if mp else "ccgp"
         lines += ["## Abstraction vs arbitrary groupings (Bernardi CCGP, t_inst)", "",
-                  "At the layer where each variable's CCGP peaks. Percentile = rank among "
-                  "random balanced dichotomies of the 16 stated-intent conditions.", "",
-                  "| model | variable | layer | CCGP | percentile vs random | random 95th pct | "
-                  "shattering dim. |", "|---|---|---|---|---|---|---|"]
+                  "At the layer where each variable's CCGP peaks. "
+                  + ("CCGP = minimal-pair CCGP (AUROC): held-out condition pairs that differ only "
+                     "in the variable. Null = random dichotomies balanced within framing x eval cue. "
+                     if mp else "Percentile = rank among random balanced dichotomies. ")
+                  + "Original all-pairs accuracy CCGP shown for reference.", "",
+                  "| model | variable | layer | CCGP | percentile vs null | null 95th pct | "
+                  "all-pairs accuracy CCGP |", "|---|---|---|---|---|---|---|"]
         d = dsum[(dsum.position == "t_inst") & (dsum.kind == "semantic")]
         for (m, name), g in d.groupby(["model", "dichotomy"]):
-            r = g.loc[g.ccgp.idxmax()]
-            lines.append(f"| {m} | {name} | {int(r.layer)} | {r.ccgp:.2f} | {r.ccgp_pct_vs_random:.0f} | "
-                         f"{r.random_ccgp_95:.2f} | {r.shattering_dim:.2f} |")
+            r = g.loc[g[col].idxmax()]
+            pct = r.mp_pct_vs_balanced if mp else r.ccgp_pct_vs_random
+            n95 = r.balanced_mp_95 if mp else r.random_ccgp_95
+            lines.append(f"| {m} | {name} | {int(r.layer)} | {r[col]:.2f} | {pct:.0f} | "
+                         f"{n95:.2f} | {r.ccgp:.2f} |")
         lines.append("")
     if h5s is not None and len(h5s):
         lines += ["## H5: fixing a monitor with k labelled examples (all models)", "",

@@ -50,6 +50,7 @@ h5:                        # spec §9.7: does the decomposition predict the fix?
 
 dichotomy:                 # Bernardi et al. CCGP over balanced dichotomies
   n_random: 200
+  n_random_balanced: 200   # null balanced within framing x eval cue (fair for truth, intent)
   max_pairs: 16
   layer_stride: 2
   positions: [t_inst, t_post]
