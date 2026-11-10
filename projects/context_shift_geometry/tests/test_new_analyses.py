@@ -165,3 +165,29 @@ def test_template_identity_alone_gives_chance(prompts):
         within = r[(r.target == target) & r.within].auroc_b
         assert abs(within.mean() - 0.5) < 0.08, (target, within.mean())
         assert within.min() > 0.3, (target, within.min())
+
+
+def test_all_dichotomies_enumeration():
+    from projects.context_shift_geometry.analysis_dichotomy import all_dichotomies
+
+    d = all_dichotomies()
+    assert len(d) == 6435                       # C(16, 8) / 2
+    kinds = [x["kind"] for x in d]
+    assert kinds.count("semantic") == 4
+    assert kinds.count("xor2") == 6 and kinds.count("xor3") == 4 and kinds.count("xor4") == 1
+    assert len({frozenset(x["class1"]) for x in d}) == 6435
+
+
+def test_all_dichotomies_plot(tmp_path):
+    import pandas as pd
+
+    from projects.context_shift_geometry.analysis_dichotomy import all_dichotomies
+    from projects.context_shift_geometry.plots import fig_all_dichotomies
+
+    rng = np.random.default_rng(0)
+    d = all_dichotomies()
+    df = pd.DataFrame([{"model": "m", "position": p, "layer": 3, "kind": x["kind"], "dichotomy": x["name"],
+                        "ccgp_mp": rng.uniform()} for p in ("t_inst", "t_post") for x in d])
+    out = tmp_path / "all.png"
+    fig_all_dichotomies(df, out)
+    assert out.exists()

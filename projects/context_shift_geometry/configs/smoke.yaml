@@ -34,6 +34,7 @@ h5:
 dichotomy:
   n_random: 20
   n_random_balanced: 20
+  all_at_best_layer: false
   max_pairs: 4
   layer_stride: 8
   n_folds: 4

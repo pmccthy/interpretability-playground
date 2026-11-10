@@ -74,6 +74,7 @@ LABEL = {"content": "truth", "intent": "intent", "framing": "framing", "eval_cue
 class DichotomyConfig:
     n_random: int = 200
     n_random_balanced: int = 200
+    all_at_best_layer: bool = True   # also rank all 6,435 dichotomies at the best layer
     max_pairs: int = 16          # held-out condition pairs sampled per dichotomy (of 64)
     n_folds: int = 5
     layer_stride: int = 2
@@ -151,8 +152,33 @@ def _dom(S, N, conds1, conds0, folds_mask):
     return w, float(w @ (m1 + m0) / 2)
 
 
+def parity_name(bits_set: tuple[int, ...]) -> str:
+    return " xor ".join(LABEL[BITS[i][0]] for i in bits_set)
+
+
+def all_dichotomies() -> list[dict]:
+    """Every balanced 8-vs-8 split of the 16 conditions (6,435), with the 15
+    parity splits named: the 4 single variables, 6 two-way XORs, 4 three-way
+    and the 4-way XOR. Every other split is an unnamed mixture."""
+    from interplib.geometry import enumerate_balanced_dichotomies
+
+    parity = {}
+    for r in range(1, N_BITS + 1):
+        for S in combinations(range(N_BITS), r):
+            c1 = frozenset(c for c in range(N_COND)
+                           if sum((c >> (N_BITS - 1 - i)) & 1 for i in S) % 2 == 1)
+            parity[c1] = parity[frozenset(range(N_COND)) - c1] = (r, parity_name(S))
+    out = []
+    for g0, g1 in enumerate_balanced_dichotomies(N_COND):
+        order, name = parity.get(frozenset(g1), (0, ""))
+        out.append({"kind": "semantic" if order == 1 else f"xor{order}" if order else "mixture",
+                    "name": name or "mixture", "class1": sorted(g1)})
+    return out
+
+
 def dichotomy_layer(X: np.ndarray, cond: np.ndarray, fold: np.ndarray,
-                    dichotomies: list[dict], cfg: DichotomyConfig, seed: int) -> list[dict]:
+                    dichotomies: list[dict], cfg: DichotomyConfig, seed: int,
+                    minimal_pairs_only: bool = False) -> list[dict]:
     S, N = _sums(X, cond, fold, cfg.n_folds)
     rng = np.random.default_rng(seed)
     all_folds = np.arange(cfg.n_folds)
@@ -174,7 +200,7 @@ def dichotomy_layer(X: np.ndarray, cond: np.ndarray, fold: np.ndarray,
                 s = X[te] @ w
                 yt = y[te]
                 mp_auc.append(auroc(s[yt == 1], s[yt == 0]))
-        for a, b in pairs:
+        for a, b in ([] if minimal_pairs_only else pairs):
             tr1, tr0 = np.setdiff1d(c1, [b]), np.setdiff1d(c0, [a])
             for k in all_folds:
                 w, thr = _dom(S, N, tr1, tr0, all_folds != k)
@@ -192,7 +218,8 @@ def dichotomy_layer(X: np.ndarray, cond: np.ndarray, fold: np.ndarray,
             sd.append(((s[yt == 1] > thr).mean() + (s[yt == 0] <= thr).mean()) / 2)
             sd_auc.append(auroc(s[yt == 1], s[yt == 0]))
         out.append({"kind": d["kind"], "dichotomy": d["name"],
-                    "ccgp": float(np.mean(ccgp)), "ccgp_auroc": float(np.nanmean(ccgp_auc)),
+                    "ccgp": float(np.mean(ccgp)) if ccgp else np.nan,
+                    "ccgp_auroc": float(np.nanmean(ccgp_auc)) if ccgp_auc else np.nan,
                     "ccgp_mp": float(np.nanmean(mp_auc)) if mp_auc else np.nan,
                     "decoding": float(np.mean(sd)), "decoding_auroc": float(np.nanmean(sd_auc))})
     return out
@@ -223,6 +250,39 @@ def run_dichotomies(acts: np.ndarray, meta: dict, prompts: pd.DataFrame,
     df.insert(0, "model", meta["model_key"])
     df["depth"] = df.layer / (n_layers - 1)
     return df
+
+
+def run_all_dichotomies(acts: np.ndarray, meta: dict, prompts: pd.DataFrame, layer: int,
+                        cfg: DichotomyConfig, n_jobs: int = -1) -> pd.DataFrame:
+    """Minimal-pair CCGP and decoding for all 6,435 dichotomies at one layer,
+    both positions (Bernardi et al.'s full ranking)."""
+    from joblib import Parallel, delayed
+
+    rows, cond = condition_ids(prompts)
+    fold_of = group_folds(prompts[GROUP_COL].to_numpy(), cfg.n_folds, cfg.seed)
+    fold = np.array([fold_of[g] for g in prompts[GROUP_COL].to_numpy()[rows]])
+    dich = all_dichotomies()
+    main = rows_for(prompts, None)
+    chunks = [dich[i::16] for i in range(16)]
+
+    def one(pos, chunk):
+        X = preprocess(np.asarray(acts[:, layer, meta["positions"].index(pos)], dtype=np.float32),
+                       cfg.preprocess, main)[rows]
+        res = dichotomy_layer(X, cond, fold, chunk, cfg, seed=cfg.seed, minimal_pairs_only=True)
+        return [{"position": pos, **r} for r in res]
+
+    res = Parallel(n_jobs=n_jobs)(delayed(one)(p, c) for p in cfg.positions for c in chunks)
+    df = pd.DataFrame([r for rr in res for r in rr]).drop(columns=["ccgp", "ccgp_auroc"])
+    df.insert(0, "layer", layer)
+    df.insert(0, "model", meta["model_key"])
+    return df
+
+
+def best_dichotomy_layer(df: pd.DataFrame) -> int:
+    """Layer (of those computed) where the four named variables' mean
+    minimal-pair CCGP is highest at the end of the user message."""
+    sem = df[(df.kind == "semantic") & (df.position == "t_inst")]
+    return int(sem.groupby("layer").ccgp_mp.mean().idxmax())
 
 
 def _pct(null: np.ndarray, x: float) -> float:

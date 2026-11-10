@@ -54,7 +54,8 @@ plt.rcParams.update({
 def load_results(results_dir: Path) -> dict[str, pd.DataFrame]:
     tables: dict[str, list] = {}
     for model_dir in sorted(p for p in results_dir.iterdir() if p.is_dir() and p.name != "figures"):
-        for name in ("transfer", "ps", "variance", "directions", "null", "h5", "dichotomy"):
+        for name in ("transfer", "ps", "variance", "directions", "null", "h5", "dichotomy",
+                     "dichotomy_all"):
             f = model_dir / f"{name}.csv"
             if f.exists() and f.stat().st_size > 1:
                 tables.setdefault(name, []).append(pd.read_csv(f))
@@ -360,6 +361,51 @@ def fig_dichotomies(dich_summary: pd.DataFrame, dich: pd.DataFrame, out: Path):
     plt.close(fig)
 
 
+KIND_STYLE = {"semantic": (SERIES[0], "o", "single variable"), "xor2": (SERIES[1], "s", "2-way XOR"),
+              "xor3": (SERIES[3], "D", "3-way XOR"), "xor4": (SERIES[4], "^", "4-way XOR")}
+
+
+def fig_all_dichotomies(df: pd.DataFrame, out: Path):
+    """Bernardi et al.'s full ranking: minimal-pair CCGP of every balanced
+    8-vs-8 split of the 16 stated-intent conditions, sorted, with the 15
+    interpretable (parity) splits marked."""
+    models = sorted(df.model.unique())
+    positions = sorted(df.position.unique())
+    fig, axes = plt.subplots(len(positions), len(models), figsize=(4.4 * len(models), 3.6 * len(positions)),
+                             squeeze=False, sharey=True)
+    for i, pos in enumerate(positions):
+        for j, m in enumerate(models):
+            ax = axes[i, j]
+            g = df[(df.model == m) & (df.position == pos)].sort_values("ccgp_mp", ascending=False)
+            g = g.reset_index(drop=True)
+            g["rank"] = np.arange(1, len(g) + 1)
+            ax.plot(g["rank"], g.ccgp_mp, color=GRID, lw=3, zorder=1, label="all other splits")
+            for kind, (c, mk, lab) in KIND_STYLE.items():
+                x = g[g.kind == kind]
+                ax.scatter(x["rank"], x.ccgp_mp, color=c, marker=mk, s=42, edgecolor="white",
+                           linewidth=1, zorder=3, label=lab)
+            for r in g[g.kind == "semantic"].itertuples():
+                ax.annotate(f"{r.dichotomy} (#{r.rank})", (r.rank, r.ccgp_mp), xytext=(8, -3 - 9 * (r.rank % 3)),
+                            textcoords="offset points", fontsize=7.5, color=INK)
+            ax.axhline(0.5, color=INK_2, lw=0.7, ls=":")
+            ax.set_xscale("log")
+            ax.set_ylim(0, 1.03)
+            layer = int(g.layer.iloc[0])
+            if i == 0:
+                ax.set_title(f"{m} (layer {layer})", color=INK)
+            if j == 0:
+                ax.set_ylabel(f"{pos}\nCCGP (minimal pairs, AUROC)")
+            if i == len(positions) - 1:
+                ax.set_xlabel(f"rank among all {len(g):,} balanced splits (log scale)")
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", ncol=5, bbox_to_anchor=(0.5, 1.04))
+    fig.suptitle("Every way of splitting the 16 conditions in half, ranked by how well it generalises to "
+                 "held-out conditions", y=1.08, color=INK)
+    fig.tight_layout()
+    fig.savefig(out)
+    plt.close(fig)
+
+
 FIX_COLOR = {"none": INK_2, "recalibrate": SERIES[0], "retrain": SERIES[1], "pool": SERIES[2],
              "oracle": INK}
 PRED_COLOR = {"decomposition": SERIES[0], "raw OOD accuracy": SERIES[1],
@@ -470,6 +516,10 @@ def make_all(results_dir: Path, preprocess: str = "zscore") -> list[Path]:
         h5s.to_csv(results_dir / "h5_summary.csv", index=False)
         p = fig_dir / "h5_fixes.png"
         fig_h5(h5s, p)
+        paths.append(p)
+    if "dichotomy_all" in res:
+        p = fig_dir / "dichotomies_all.png"
+        fig_all_dichotomies(res["dichotomy_all"], p)
         paths.append(p)
     if "dichotomy" in res:
         dsum = summarise_dichotomies(res["dichotomy"])

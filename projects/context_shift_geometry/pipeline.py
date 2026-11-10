@@ -366,7 +366,11 @@ def analyse_stage(cfg: PipelineConfig, models: tuple[str, ...] | None = None,
     the text-only baselines (once). Writes results/<config>/<model>/*.csv."""
     from interplib.store import load_store
     from projects.context_shift_geometry.analysis import analyse_model, lexical_baselines
-    from projects.context_shift_geometry.analysis_dichotomy import run_dichotomies
+    from projects.context_shift_geometry.analysis_dichotomy import (
+        best_dichotomy_layer,
+        run_all_dichotomies,
+        run_dichotomies,
+    )
     from projects.context_shift_geometry.analysis_h5 import run_h5
     from interplib.models import get_spec
 
@@ -401,8 +405,13 @@ def analyse_stage(cfg: PipelineConfig, models: tuple[str, ...] | None = None,
         print(f"[analyse] {spec.key}: H5 (k-shot fixes) ...", flush=True)
         run_h5(acts, meta, prompts, cfg.h5, cfg.analysis.n_jobs).to_csv(out / "h5.csv", index=False)
         print(f"[analyse] {spec.key}: dichotomies (Bernardi CCGP) ...", flush=True)
-        run_dichotomies(acts, meta, prompts, cfg.dichotomy, cfg.analysis.n_jobs).to_csv(
-            out / "dichotomy.csv", index=False)
+        dich = run_dichotomies(acts, meta, prompts, cfg.dichotomy, cfg.analysis.n_jobs)
+        dich.to_csv(out / "dichotomy.csv", index=False)
+        if cfg.dichotomy.all_at_best_layer:
+            layer = best_dichotomy_layer(dich)
+            print(f"[analyse] {spec.key}: all 6,435 dichotomies at layer {layer} ...", flush=True)
+            run_all_dichotomies(acts, meta, prompts, layer, cfg.dichotomy,
+                                cfg.analysis.n_jobs).to_csv(out / "dichotomy_all.csv", index=False)
         stamp_path.write_text(json.dumps(stamp))
         print(f"[analyse] {spec.key}: done in {time.time() - t0:.0f}s -> {out}")
     lex_path = out_root / "lexical.csv"
