@@ -1,1 +1,1 @@
-"""Shared interpretability tooling: model loading, activation caching, probes."""
+"""Shared tooling: model loading, chat rendering, activation extraction and storage, geometry metrics."""

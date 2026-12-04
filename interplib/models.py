@@ -1,4 +1,4 @@
-"""Model registry and Hugging Face model loading, shared across projects.
+"""Model registry and Hugging Face model loading.
 
 The registry pins each model to a Hugging Face revision (a commit hash)
 once you've run the download script, so activations can always be traced
@@ -7,8 +7,7 @@ script resolves and records.
 
 Loading uses plain `transformers` (not TransformerLens): for 7-9B models
 TransformerLens's weight conversion roughly doubles peak memory and its
-outputs don't exactly match the HF model. The TransformerLens loader in
-`interplib.activations.load_model` is unchanged for the older projects.
+outputs don't exactly match the HF model.
 """
 
 from __future__ import annotations

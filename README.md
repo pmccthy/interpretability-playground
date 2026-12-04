@@ -1,16 +1,19 @@
-# interpretability-playground
+# interpretability-playground: context-shift geometry
 
-A playground for interpretability research projects on LLMs. Each project
-lives in `projects/<name>/` and is self-contained (its own dataset code,
-analyses, plots, README, `data/` and `results/`). Genuinely reusable
-infrastructure lives in `interplib/`.
+Does an LLM code a variable **abstractly** (one direction that works across
+contexts, so a single probe can monitor it), or does it recode the variable
+per context? This repo applies the geometry-of-abstraction methods of
+Bernardi et al. (2020) (cross-condition generalisation performance, CCGP)
+to three open-weights chat models. It uses a factorial prompt set that
+crosses truth, user intent, fictional framing and an evaluation cue.
+
+The project lives in [`projects/context_shift_geometry/`](projects/context_shift_geometry/).
+Its README covers the design, the pipeline, the analyses and known issues.
 
 ## Layout
 
 ```
 interplib/              shared tooling
-  activations.py        model loading (TransformerLens) + per-layer
-                        residual caching at the final token
   models.py             HF model registry (pinned revisions), download,
                         loading in bf16 on cuda/mps/cpu
   chat.py               chat-template rendering + token positions
@@ -18,26 +21,22 @@ interplib/              shared tooling
   extraction.py         residual stream at chosen positions, every layer,
                         via block hooks (plain HF, right-padded batches)
   store.py              resumable on-disk activation store (memmap)
-  probes.py             linear-probe utilities: CV accuracy, transfer
-                        accuracy, decoder weights, angles
-  geometry.py           CCGP, parallelism score, shattering dimensionality
-                        (bit-coded binary factorial designs)
+  geometry.py           balanced dichotomies of a binary factorial design
   factorial.py          label-based parallelism (incl. noise-corrected) and
                         main-effect / interaction variance split
-  transfer.py           why a monitor fails across contexts: rotation /
-                        translation / shrinkage decomposition (Design A §9b)
-  tests/                pytest interplib/tests (no downloads needed)
+  transfer.py           difference-of-means monitors, AUROC, and why a
+                        monitor fails across contexts: rotation /
+                        translation / shrinkage decomposition
+  tests/
 projects/
-  value_coding/         conjunctive vs factorised value coding (see its README)
-  context_shift_geometry/  Design A (truth/deception version): factorial
-                        prompt set -> activations -> geometry (see its README)
+  context_shift_geometry/  factorial prompt set -> activations -> geometry
+                        (see its README)
 ```
 
-For chat models, prefer `models` + `chat` + `extraction` + `store`. They
-apply the chat template and system prompt, which the TransformerLens path
-in `activations.py` does not.
+`data/` and `results/` inside the project folder are gitignored. They hold
+the built prompts, the activations and the analysis outputs.
 
-## Environment (shared by all projects)
+## Environment
 
 ```bash
 uv venv interp --python 3.11
@@ -46,20 +45,16 @@ uv pip install -r requirements.txt
 uv pip install -e .       # makes interplib + projects importable anywhere
 ```
 
-Notes:
+- **Apple Silicon:** the code auto-selects MPS and float16.
+- **Gated models:** Gemma-2 and Llama-3.1 need their licences accepted on
+  Hugging Face, then `hf auth login`. `configs/smoke.yaml` uses the
+  ungated Qwen2.5-0.5B-Instruct for a quick end-to-end check.
 
-- **Apple Silicon**: code auto-selects MPS and float16. Gemma-2-2B needs
-  ~5 GB RAM; everything else is CPU-light.
-- **Gated models**: Gemma-2 requires accepting the licence at
-  https://huggingface.co/google/gemma-2-2b then `hf auth login`.
-  Use `--model gpt2` for an ungated smoke test.
+## Tests
 
-## Adding a project
+```bash
+pytest interplib/tests projects/context_shift_geometry/tests
+```
 
-1. `mkdir projects/<name>` with an `__init__.py` and a README stating the
-   hypothesis and design.
-2. Put project-specific dataset/analysis/plot code in the project folder;
-   import shared tooling from `interplib`.
-3. Keep `data/` and `results/` inside the project folder (gitignored).
-4. If a utility is needed by a second project, promote it to `interplib`
-   — not before.
+No model downloads are needed. `interplib/tests/test_extraction.py` needs
+torch.
