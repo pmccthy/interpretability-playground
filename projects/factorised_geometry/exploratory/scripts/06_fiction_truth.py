@@ -18,7 +18,7 @@ from pathlib import Path
 import pandas as pd
 
 from interplib.store import load_store
-from projects.factorised_geometry.fiction_truth import (
+from projects.factorised_geometry.exploratory.fiction_truth import (
     FictionConfig,
     best_layers,
     plot_fiction_truth,

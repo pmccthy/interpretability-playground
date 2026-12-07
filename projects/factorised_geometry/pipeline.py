@@ -1,12 +1,13 @@
-"""Pipeline stages: build -> download -> extract -> analyse -> plot.
+"""Pipeline stages: build -> download -> extract.
 
 Each stage is a function of the config, safe to rerun: build overwrites
 its small outputs, download skips files already cached, extract resumes
-an interrupted store and skips a finished one, analyse skips a model whose
-results match its activations and analysis settings, plot always redraws.
+an interrupted store and skips a finished one.
 
 Run them one at a time with scripts/0*_*.py, or all at once with
-scripts/run_pipeline.py.
+scripts/run_pipeline.py. The write-up analyses then run on the stored
+activations with scripts/07_core_results.py. The older exploratory
+analyses (and their analyse and plot stages) are in exploratory/stages.py.
 """
 
 from __future__ import annotations
@@ -22,9 +23,6 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
-from projects.factorised_geometry.analysis import AnalysisConfig
-from projects.factorised_geometry.analysis_dichotomy import DichotomyConfig
-from projects.factorised_geometry.analysis_h5 import H5Config
 from projects.factorised_geometry.build import BuildConfig, build_prompts
 from projects.factorised_geometry.materials import load_materials
 from projects.factorised_geometry.validate import (
@@ -57,9 +55,6 @@ class PipelineConfig:
     build: BuildConfig
     validation: ValidationConfig
     extraction: ExtractionConfig
-    analysis: AnalysisConfig
-    h5: H5Config
-    dichotomy: DichotomyConfig
     models: tuple[str, ...]
     tokenizer: str | None = None
     raw: dict = field(default_factory=dict, repr=False)
@@ -76,10 +71,6 @@ class PipelineConfig:
         return RESULTS / self.build.name
 
 
-def _tuples(d: dict) -> dict:
-    return {k: tuple(v) if isinstance(v, list) else v for k, v in d.items()}
-
-
 def load_config(path: Path) -> PipelineConfig:
     raw = yaml.safe_load(Path(path).read_text())
     return PipelineConfig(
@@ -87,9 +78,6 @@ def load_config(path: Path) -> PipelineConfig:
         build=BuildConfig(**raw["build"]),
         validation=ValidationConfig(**raw.get("validation", {})),
         extraction=ExtractionConfig(**raw.get("extraction", {})),
-        analysis=AnalysisConfig(**_tuples(raw.get("analysis", {}))),
-        h5=H5Config(**_tuples(raw.get("h5", {}))),
-        dichotomy=DichotomyConfig(**_tuples(raw.get("dichotomy", {}))),
         models=tuple(raw.get("models", [])),
         tokenizer=raw.get("tokenizer"),
         raw=raw,
@@ -343,97 +331,3 @@ def evict_from_cache(hf_id: str) -> None:
         strategy = info.delete_revisions(*revs)
         print(f"[extract] evicting {hf_id} from cache (frees {strategy.expected_freed_size_str})")
         strategy.execute()
-
-
-# ---------------------------------------------------------------- analyse
-
-
-def analysis_code_fingerprint() -> str:
-    """Hash of the analysis code, so results are recomputed automatically
-    when the analysis changes (not just when activations or settings do)."""
-    files = sorted([*PROJ.glob("analysis*.py"),
-                    *(PROJ.parent.parent / "interplib").glob("*.py")])
-    h = hashlib.sha256()
-    for f in files:
-        h.update(f.name.encode())
-        h.update(f.read_bytes())
-    return h.hexdigest()[:16]
-
-
-def analyse_stage(cfg: PipelineConfig, models: tuple[str, ...] | None = None,
-                  overwrite: bool = False) -> bool:
-    """Geometry analyses for every model with complete activations, plus
-    the text-only baselines (once). Writes results/<config>/<model>/*.csv."""
-    from interplib.store import load_store
-    from projects.factorised_geometry.analysis import analyse_model, lexical_baselines
-    from projects.factorised_geometry.analysis_dichotomy import (
-        best_dichotomy_layer,
-        run_all_dichotomies,
-        run_dichotomies,
-    )
-    from projects.factorised_geometry.analysis_h5 import run_h5
-    from interplib.models import get_spec
-
-    prompts = pd.read_json(cfg.prompts_dir / "prompts.jsonl", lines=True)
-    out_root = cfg.results_dir
-    out_root.mkdir(parents=True, exist_ok=True)
-    settings = json.dumps({"analysis": asdict(cfg.analysis), "h5": asdict(cfg.h5),
-                           "dichotomy": asdict(cfg.dichotomy)}, sort_keys=True, default=list)
-    ok = True
-    for key in models or cfg.models:
-        spec = get_spec(key)
-        acts_dir = cfg.activations_dir(spec.key)
-        meta_path = acts_dir / "meta.json"
-        if not meta_path.exists() or not json.loads(meta_path.read_text()).get("complete"):
-            print(f"[analyse] SKIPPED {spec.key}: activations missing or incomplete")
-            ok = False
-            continue
-        out = out_root / spec.key
-        stamp = {"activations": json.loads(meta_path.read_text())["fingerprint"],
-                 "settings": settings, "code": analysis_code_fingerprint()}
-        stamp_path = out / "analysis_stamp.json"
-        expected = ("transfer", "ps", "variance", "directions", "h5", "dichotomy")
-        complete = all((out / f"{n}.csv").exists() for n in expected)
-        if (not overwrite and complete and stamp_path.exists()
-                and json.loads(stamp_path.read_text()) == stamp):
-            print(f"[analyse] {spec.key}: up to date -> {out}")
-            continue
-        print(f"[analyse] {spec.key} ...", flush=True)
-        t0 = time.time()
-        analyse_model(acts_dir, prompts, out, cfg.analysis)
-        acts, _, meta = load_store(acts_dir)
-        print(f"[analyse] {spec.key}: H5 (k-shot fixes) ...", flush=True)
-        run_h5(acts, meta, prompts, cfg.h5, cfg.analysis.n_jobs).to_csv(out / "h5.csv", index=False)
-        print(f"[analyse] {spec.key}: dichotomies (Bernardi CCGP) ...", flush=True)
-        dich = run_dichotomies(acts, meta, prompts, cfg.dichotomy, cfg.analysis.n_jobs)
-        dich.to_csv(out / "dichotomy.csv", index=False)
-        if cfg.dichotomy.all_at_best_layer:
-            layer = best_dichotomy_layer(dich)
-            print(f"[analyse] {spec.key}: all 6,435 dichotomies at layer {layer} ...", flush=True)
-            run_all_dichotomies(acts, meta, prompts, layer, cfg.dichotomy,
-                                cfg.analysis.n_jobs).to_csv(out / "dichotomy_all.csv", index=False)
-        stamp_path.write_text(json.dumps(stamp))
-        print(f"[analyse] {spec.key}: done in {time.time() - t0:.0f}s -> {out}")
-    lex_path = out_root / "lexical.csv"
-    lex_stamp = out_root / "lexical_stamp.txt"
-    prompts_hash = file_sha256(cfg.prompts_dir / "prompts.jsonl")[:16]
-    stale = not lex_stamp.exists() or lex_stamp.read_text().strip() != prompts_hash
-    if overwrite or not lex_path.exists() or stale:
-        print("[analyse] text-only baselines ...", flush=True)
-        lexical_baselines(prompts, cfg.analysis).to_csv(lex_path, index=False)
-        lex_stamp.write_text(prompts_hash)
-    return ok
-
-
-# ------------------------------------------------------------------- plot
-
-
-def plot_stage(cfg: PipelineConfig) -> bool:
-    from projects.factorised_geometry.plots import make_all
-
-    if not any(p.is_dir() for p in cfg.results_dir.glob("*")):
-        print("[plot] no results yet; run the analyse stage first")
-        return False
-    paths = make_all(cfg.results_dir)
-    print(f"[plot] wrote {len(paths)} files -> {cfg.results_dir}")
-    return True

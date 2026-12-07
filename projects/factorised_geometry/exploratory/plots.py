@@ -28,7 +28,7 @@ import pandas as pd  # noqa: E402
 
 from projects.factorised_geometry.analysis import FACTORS, NUISANCES, TARGETS  # noqa: E402
 from projects.factorised_geometry.analysis_dichotomy import summarise_dichotomies  # noqa: E402
-from projects.factorised_geometry.analysis_h5 import FEATURE_SETS, summarise_h5  # noqa: E402
+from projects.factorised_geometry.exploratory.analysis_h5 import FEATURE_SETS, summarise_h5  # noqa: E402
 
 FEATURE_SETS_NAMES = list(FEATURE_SETS)
 
@@ -527,8 +527,8 @@ def make_all(results_dir: Path, preprocess: str = "zscore") -> list[Path]:
         p = fig_dir / "dichotomies.png"
         fig_dichotomies(dsum, res["dichotomy"], p)
         paths.append(p)
-    from projects.factorised_geometry.geometry_overview import plot_overview
-    from projects.factorised_geometry.key_results import make_key_results
+    from projects.factorised_geometry.exploratory.geometry_overview import plot_overview
+    from projects.factorised_geometry.exploratory.key_results import make_key_results
     paths += make_key_results(results_dir)
     for pos in ("t_inst", "t_post"):
         paths += plot_overview(results_dir, pos)

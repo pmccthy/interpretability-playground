@@ -9,7 +9,7 @@ import pytest
 
 from projects.factorised_geometry.analysis import GROUP_COL, group_folds
 from projects.factorised_geometry.build import BuildConfig, build_prompts
-from projects.factorised_geometry.fiction_truth import _rows, context_metrics
+from projects.factorised_geometry.exploratory.fiction_truth import _rows, context_metrics
 from projects.factorised_geometry.materials import load_materials
 
 D = 48
