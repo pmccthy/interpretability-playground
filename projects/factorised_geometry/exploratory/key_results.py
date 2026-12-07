@@ -27,6 +27,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+from projects.factorised_geometry.figstyle import pretty_model_name  # noqa: E402
+
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a"]
 INK, INK_2, GRID = "#0b0b0b", "#52514e", "#e6e5e0"
 POSITION, PREPROCESS, SPLIT = "t_inst", "zscore", "topic"
@@ -53,10 +55,6 @@ def _markdown_table(df: pd.DataFrame) -> str:
     rows += [[str(v) for v in r] for r in df.itertuples(index=False)]
     return "\n".join("| " + " | ".join(r) + " |" for r in rows)
 
-
-def _pretty(model: str) -> str:
-    return {"gemma-2-9b-it": "Gemma-2-9B", "llama-3.1-8b-it": "Llama-3.1-8B",
-            "qwen2.5-7b-it": "Qwen2.5-7B"}.get(model, model)
 
 
 def key_numbers(t: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
@@ -186,7 +184,7 @@ def make_key_results(results_dir: Path) -> list[Path]:
     fig.suptitle("How three chat models represent whether a statement is true "
                  "(end of user message; held-out topics; dot in A = layer used in B-D)",
                  y=1.0, color=INK, fontsize=10.5)
-    handles = [plt.Line2D([], [], color=color[m], lw=6, label=f"{_pretty(m)} (layer {best[m]})")
+    handles = [plt.Line2D([], [], color=color[m], lw=6, label=f"{pretty_model_name(m)} (layer {best[m]})")
                for m in models]
     fig.legend(handles=handles, loc="upper center", ncol=len(models), bbox_to_anchor=(0.5, 0.975),
                fontsize=9)
@@ -198,7 +196,7 @@ def make_key_results(results_dir: Path) -> list[Path]:
 
     md = ["# Key results (truth only)", "",
           f"Token {POSITION}, {PREPROCESS} activations, held-out topics, each model's best layer.", "",
-          _markdown_table(nums.assign(model=nums.model.map(_pretty)).round(2)), ""]
+          _markdown_table(nums.assign(model=nums.model.map(pretty_model_name)).round(2)), ""]
     md_path = results_dir / "key_results.md"
     md_path.write_text("\n".join(md))
     return [png, md_path]

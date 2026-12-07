@@ -35,22 +35,15 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+from projects.factorised_geometry.exploratory.key_results import _load  # noqa: E402
+from projects.factorised_geometry.figstyle import pretty_model_name  # noqa: E402
+
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a"]
 INK, INK_2, GRID = "#0b0b0b", "#52514e", "#e6e5e0"
 TARGETS = [("content", "truth"), ("intent", "intent\n(mislead vs inform)"),
            ("framing", "framing\n(fiction vs direct)"), ("eval_cue", "eval cue\n(eval vs deployment)")]
 FACTOR_LABEL = {"content": "truth", "intent": "intent", "framing": "framing",
                 "eval_cue": "eval cue", "clause_position": "clause position"}
-
-
-def _pretty(m):
-    return {"gemma-2-9b-it": "Gemma-2-9B", "llama-3.1-8b-it": "Llama-3.1-8B",
-            "qwen2.5-7b-it": "Qwen2.5-7B"}.get(m, m)
-
-
-def _load(results_dir: Path, name: str):
-    frames = [pd.read_csv(f) for f in sorted(results_dir.glob(f"*/{name}.csv"))]
-    return pd.concat(frames, ignore_index=True) if frames else None
 
 
 def overview_table(t: pd.DataFrame, ps: pd.DataFrame, position="t_inst", preprocess="zscore",
@@ -66,7 +59,7 @@ def overview_table(t: pd.DataFrame, ps: pd.DataFrame, position="t_inst", preproc
                & (ps.preprocess == preprocess)].set_index("factor")
         by_factor = p.drop(index="all", errors="ignore").ps_corrected.dropna()
         worst = by_factor.idxmin() if len(by_factor) else None
-        rows.append({"model": _pretty(m), "variable": tg, "layer": layer,
+        rows.append({"model": pretty_model_name(m), "variable": tg, "layer": layer,
                      "within_auroc": w.max(), "transfer_auroc": gl[~gl.within].auroc_b.mean(),
                      "transfer_acc_at_source_threshold": gl[~gl.within].acc_b_fixed.mean(),
                      "parallelism": p.loc["all", "ps_corrected"] if "all" in p.index else np.nan,
@@ -147,7 +140,7 @@ def plot_overview(results_dir: Path, position: str = "t_inst", preprocess: str =
         if j == 0:
             ax.set_ylabel("parallelism (noise-corrected)\nsolid: all contexts   dashed: worst single shift")
 
-    handles = [plt.Line2D([], [], color=color[m], lw=4, label=_pretty(m)) for m in models]
+    handles = [plt.Line2D([], [], color=color[m], lw=4, label=pretty_model_name(m)) for m in models]
     handles += [plt.Rectangle((0, 0), 1, 1, color=GRID, label="null (top: shuffled labels; middle: random dichotomies)"),
                 plt.Line2D([], [], color=INK_2, ls=":", label="bag-of-words on prompt text")]
     fig.legend(handles=handles, loc="upper center", ncol=5, bbox_to_anchor=(0.5, 1.02), fontsize=8.5)

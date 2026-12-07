@@ -40,11 +40,13 @@ import pandas as pd
 from interplib.transfer import DomMonitor, auroc, corrected_cosine, transfer
 from projects.factorised_geometry.analysis import (
     GROUP_COL,
+    fold_per_row,
     group_folds,
     level_of,
     preprocess,
     rows_for,
 )
+from projects.factorised_geometry.figstyle import pretty_model_name
 
 CONTEXTS = {"direct": "direct", "fiction": "fiction", "preamble": "nonsense"}  # name -> framing level
 
@@ -120,8 +122,7 @@ def run_fiction_truth(acts: np.ndarray, meta: dict, prompts: pd.DataFrame,
     ctx_rows = _rows(prompts)
     y = (prompts.content.to_numpy() == "true").astype(int)
     groups = prompts[GROUP_COL].to_numpy()
-    fold_of = group_folds(groups, cfg.n_folds, cfg.seed)
-    fold = np.array([fold_of[g] for g in groups])
+    fold = fold_per_row(groups, cfg.n_folds, cfg.seed)
     main = rows_for(prompts, None)
     n_layers = acts.shape[1]
 
@@ -194,10 +195,6 @@ SERIES = {"direct": "#0b0b0b", "fiction": "#eb6834", "preamble": "#8a8984"}
 INK, INK_2, GRID = "#0b0b0b", "#52514e", "#e6e5e0"
 
 
-def _pretty(model: str) -> str:
-    return {"gemma-2-9b-it": "Gemma-2-9B", "llama-3.1-8b-it": "Llama-3.1-8B",
-            "qwen2.5-7b-it": "Qwen2.5-7B"}.get(model, model)
-
 
 def best_layers(df: pd.DataFrame) -> dict[str, int]:
     d = df[(df.context == "direct") & (df.position == "t_inst")]
@@ -234,7 +231,7 @@ def plot_fiction_truth(df: pd.DataFrame, null: pd.DataFrame, out_path):
                 label="fiction: DIRECT-trained monitor")
         ax.axvline(bd, color=GRID, lw=6, zorder=0)
         ax.set_ylim(0.4, 1.0)
-        ax.set_title(f"{_pretty(m)}", color=INK, fontweight="bold")
+        ax.set_title(f"{pretty_model_name(m)}", color=INK, fontweight="bold")
         if j == 0:
             ax.set_ylabel("1. Can truth be read?\nAUROC (held-out topics)")
 

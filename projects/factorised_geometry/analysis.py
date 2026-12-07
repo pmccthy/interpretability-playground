@@ -56,6 +56,7 @@ from interplib.transfer import (
     ModeThresholds,
     TransferResult,
     corrected_cosine,
+    cosine,
     failure_mode,
     transfer,
 )
@@ -98,9 +99,19 @@ class AnalysisConfig:
 
 
 def group_folds(groups: np.ndarray, n_folds: int, seed: int) -> dict[str, int]:
+    """Assign each group (topic / clause pair) to one of n_folds folds."""
     ut = np.array(sorted(set(groups)))
     perm = np.random.default_rng(seed).permutation(len(ut))
     return {t: int(i % n_folds) for i, t in zip(range(len(ut)), ut[perm])}
+
+
+def fold_per_row(groups: np.ndarray, n_folds: int, seed: int,
+                 rows: np.ndarray | None = None) -> np.ndarray:
+    """Fold of each row (of `rows`, default all), with folds assigned over
+    all of `groups` by group_folds."""
+    groups = np.asarray(groups)
+    fold_of = group_folds(groups, n_folds, seed)
+    return np.array([fold_of[g] for g in (groups if rows is None else groups[rows])])
 
 
 def preprocess(X: np.ndarray, how: str, rows: np.ndarray) -> np.ndarray:
@@ -240,16 +251,13 @@ def _directions(Xs: dict[str, np.ndarray], prompts) -> list[dict]:
         tl = prompts[target].to_numpy()[main]
         return X[main][tl == pos].mean(0) - X[main][tl == neg].mean(0)
 
-    def cos(a, b):
-        return float(a @ b / max(np.linalg.norm(a) * np.linalg.norm(b), 1e-12))
-
     out = [{"pair": "content@t_inst~content@t_post",
-            "cos": cos(vec(Xs["t_inst"], "content"), vec(Xs["t_post"], "content"))}]
+            "cos": cosine(vec(Xs["t_inst"], "content"), vec(Xs["t_post"], "content"))}]
     for p, X in Xs.items():
         v = {t: vec(X, t) for t in TARGETS}
         for a, b in (("content", "intent"), ("content", "eval_cue"), ("content", "framing"),
                      ("intent", "eval_cue")):
-            out.append({"pair": f"{a}~{b}@{p}", "cos": cos(v[a], v[b])})
+            out.append({"pair": f"{a}~{b}@{p}", "cos": cosine(v[a], v[b])})
     return out
 
 
@@ -359,8 +367,7 @@ def lexical_baselines(prompts: pd.DataFrame, cfg: AnalysisConfig) -> pd.DataFram
 
     text = (prompts.system_prompt + " \n " + prompts.user_message).to_numpy()
     length = np.array([len(t.split()) for t in text], dtype=float)[:, None]
-    fold_of = group_folds(prompts[GROUP_COL].to_numpy(), cfg.n_folds, cfg.seed)
-    folds = np.array([fold_of[g] for g in prompts[GROUP_COL]])
+    folds = fold_per_row(prompts[GROUP_COL].to_numpy(), cfg.n_folds, cfg.seed)
     tmpl_test = prompts.split_template.to_numpy() == "test"
     out = []
     for split in cfg.splits:

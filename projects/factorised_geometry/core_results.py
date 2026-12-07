@@ -37,10 +37,10 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 
-from interplib.transfer import auroc  # noqa: E402
+from interplib.transfer import DomMonitor, auroc  # noqa: E402
 from projects.factorised_geometry.analysis import (  # noqa: E402
     GROUP_COL,
-    group_folds,
+    fold_per_row,
     preprocess,
     rows_for,
 )
@@ -50,6 +50,7 @@ from projects.factorised_geometry.analysis_dichotomy import (  # noqa: E402
     condition_ids,
     dichotomy_layer,
 )
+from projects.factorised_geometry.figstyle import pretty_model_name  # noqa: E402
 
 POSITIONS = ("t_inst", "t_post")
 N_FOLDS = 5
@@ -71,9 +72,7 @@ def crossed_rows(prompts: pd.DataFrame) -> np.ndarray:
 
 
 def _folds(prompts: pd.DataFrame, rows: np.ndarray, seed: int = 0) -> np.ndarray:
-    groups = prompts[GROUP_COL].to_numpy()
-    fold_of = group_folds(groups, N_FOLDS, seed)
-    return np.array([fold_of[g] for g in groups[rows]])
+    return fold_per_row(prompts[GROUP_COL].to_numpy(), N_FOLDS, seed, rows)
 
 
 # ------------------------------------------------------------ 1. transfer
@@ -90,7 +89,7 @@ def level_transfer(X: np.ndarray, labels: dict[str, np.ndarray], fold: np.ndarra
         Z = (X - mu) / sd
         for target, y in labels.items():
             def dom(m):
-                return Z[tr & m & y].mean(0) - Z[tr & m & ~y].mean(0)
+                return DomMonitor.fit(Z[tr & m], y[tr & m]).v
 
             def score(w, m):
                 s = Z[te & m] @ w
@@ -172,17 +171,12 @@ def run_core(acts_dir: Path, meta: dict, prompts: pd.DataFrame, n_unnamed: int =
 INK, INK2, GREY = "#0b0b0b", "#52514e", "#b9b7b0"
 COLOR = {"truth": "#eb6834", "intent": "#7a5af5", "framing": "#2a78d6", "eval cue": "#1baf7a"}
 POS_TITLE = {"t_inst": "end of user message (t_inst)", "t_post": "just before the reply (t_post)"}
-PRETTY = {"gemma-2-9b-it": "Gemma-2-9B", "llama-3.1-8b-it": "Llama-3.1-8B", "qwen2.5-7b-it": "Qwen2.5-7B"}
 
 
 def _style():
     plt.rcParams.update({"font.size": 9.5, "axes.spines.top": False, "axes.spines.right": False,
                          "axes.edgecolor": INK2, "xtick.color": INK2, "ytick.color": INK2,
                          "legend.frameon": False, "figure.dpi": 150, "savefig.bbox": "tight"})
-
-
-def _pretty(m: str) -> str:
-    return PRETTY.get(m, m)
 
 
 def plot_truth_transfer(tr: pd.DataFrame, out: Path) -> Path:
@@ -210,7 +204,7 @@ def plot_truth_transfer(tr: pd.DataFrame, out: Path) -> Path:
             if i == 0:
                 ax.set_title(POS_TITLE[pos], loc="left", color=INK, fontweight="bold")
             if j == 0:
-                ax.set_ylabel(f"{_pretty(m)}\ntruth probe AUROC (held-out topics)")
+                ax.set_ylabel(f"{pretty_model_name(m)}\ntruth probe AUROC (held-out topics)")
             if i == len(models) - 1:
                 ax.set_xlabel("layer")
     axs[0, 0].legend(loc="lower right", fontsize=8)
@@ -254,7 +248,7 @@ def plot_transfer_all(tr: pd.DataFrame, model: str, out: Path) -> Path:
           Line2D([], [], color=INK2, lw=1.6, ls="--", label="dashed: other level (transfer)"),
           Line2D([], [], color=INK, lw=1.5, ls=":", label="dotted: pooled decoding, all 16 cells")]
     fig.legend(handles=h, loc="upper center", ncol=7, bbox_to_anchor=(0.5, 1.005), fontsize=8)
-    fig.suptitle(f"{_pretty(model)}: does a probe trained at one level of another variable work at the other level?\n"
+    fig.suptitle(f"{pretty_model_name(model)}: does a probe trained at one level of another variable work at the other level?\n"
                  "colour = the variable held out; solid = trained and tested at the same level (avg of both levels);"
                  " dashed = trained at one level, tested at the other (avg of both directions)",
                  y=1.045, color=INK, fontsize=10)
@@ -289,7 +283,7 @@ def plot_ccgp_by_layer(cc: pd.DataFrame, out: Path) -> Path:
             if i == 0:
                 ax.set_title(POS_TITLE[pos], loc="left", color=INK, fontweight="bold")
             if j == 0:
-                ax.set_ylabel(f"{_pretty(m)}\nAUROC on held-out cells and topics")
+                ax.set_ylabel(f"{pretty_model_name(m)}\nAUROC on held-out cells and topics")
             if i == len(models) - 1:
                 ax.set_xlabel("layer")
     h = [Line2D([], [], color=c, lw=3, label=v) for v, c in COLOR.items()]

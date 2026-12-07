@@ -37,7 +37,14 @@ from itertools import product
 import numpy as np
 import pandas as pd
 
-from interplib.transfer import DomMonitor, TransferResult, auroc, balanced_accuracy, failure_mode
+from interplib.transfer import (
+    DomMonitor,
+    TransferResult,
+    auroc,
+    balanced_accuracy,
+    cosine,
+    failure_mode,
+)
 from projects.factorised_geometry.analysis import (
     GROUP_COL,
     NUISANCES,
@@ -68,15 +75,15 @@ class H5Config:
 
 
 def _dprime(scores, y):
+    """d' with the two classes' variances averaged unweighted (and NaN for
+    fewer than 2 per class). Deliberately not interplib.transfer.dprime,
+    which pools the variances weighted by n - 1: with the small, unequal
+    k-shot samples here the two differ, and switching would change results."""
     p, n = scores[y == 1], scores[y == 0]
     if len(p) < 2 or len(n) < 2:
         return np.nan
     sd = np.sqrt((p.var(ddof=1) + n.var(ddof=1)) / 2)
     return float((p.mean() - n.mean()) / max(sd, 1e-12))
-
-
-def _cos(a, b):
-    return float(a @ b / max(np.linalg.norm(a) * np.linalg.norm(b), 1e-12))
 
 
 def _sample_k(rng, idx, y, k):
@@ -135,7 +142,7 @@ def h5_layer(X: np.ndarray, prompts: pd.DataFrame, layer: int, cfg: H5Config) ->
                         acc_b_fixed=balanced_accuracy(sbp[y[b_pool] == 1], sbp[y[b_pool] == 0], src.threshold),
                         acc_b_recal=balanced_accuracy(sbp[y[b_pool] == 1], sbp[y[b_pool] == 0],
                                                       float(src.w @ full.midpoint)),
-                        cos=_cos(src.v, full.v), delta=0.0, delta_sigma=0.0, dprime_a=dprime_a,
+                        cos=cosine(src.v, full.v), delta=0.0, delta_sigma=0.0, dprime_a=dprime_a,
                         dprime_b=_dprime(sbp, y[b_pool]),
                         dprime_ratio=_dprime(sbp, y[b_pool]) / dprime_a if dprime_a > 0 else np.nan,
                         norm_ratio=np.nan)
@@ -162,7 +169,7 @@ def h5_layer(X: np.ndarray, prompts: pd.DataFrame, layer: int, cfg: H5Config) ->
                             auroc_a=auroc_a, auroc_b=auroc(pk, nk), acc_a=acc_a,
                             acc_b_fixed=balanced_accuracy(pk, nk, src.threshold),
                             acc_b_recal=balanced_accuracy(pk, nk, float(src.w @ mk.midpoint)),
-                            cos=_cos(src.v, mk.v), delta=shift / max(np.linalg.norm(src.v), 1e-12),
+                            cos=cosine(src.v, mk.v), delta=shift / max(np.linalg.norm(src.v), 1e-12),
                             delta_sigma=shift / sd_k if sd_k and sd_k > 0 else np.nan,
                             dprime_a=dprime_a, dprime_b=dk,
                             dprime_ratio=dk / dprime_a if dprime_a > 0 else np.nan, norm_ratio=np.nan)
