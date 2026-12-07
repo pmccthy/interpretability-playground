@@ -1,220 +1,180 @@
-# Factorised geometry (context shifts: truth/deception version of Design A)
+# Factorised geometry: is a variable coded the same way across contexts?
 
-Which variables does a model code **abstractly** (one direction that works
-across contexts, so a single probe can monitor them), and which are
-recoded per context? And when a probe trained in one context fails in
-another, is that a **rotation**, a **translation** or a **shrinkage** of
-the coding axis (spec §9b), and does that predict the cheapest fix?
+A probe or monitor trained in one context can fail in another; this project asks whether that's because the model
+codes a variable along one shared direction (abstract, or factorised) or recodes it separately in each context
+(conjunctive), using Bernardi et al.'s (2020) cross-condition generalisation performance (CCGP) on a factorial
+prompt set that crosses truth, the user's intent, fictional framing and an evaluation cue, in Qwen2.5-7B-Instruct,
+Llama-3.1-8B-Instruct and Gemma-2-9B-IT.
+From about the middle layers on, truth is coded abstractly in all three models: a truth decoder trained on some
+combinations of the other variables still works on a combination it has never seen, above the 99th percentile of
+500 arbitrary groupings of the same conditions (intent too, though less consistently at the start of the reply).
+Truth probes transfer almost without loss across intent and the eval cue, but lose accuracy across direct versus
+fictional framing in the later layers, most clearly in Qwen2.5-7B (held-out AUROC about 0.90 within a framing
+versus 0.82 across, averaged over the last quarter of layers at the end of the user message).
 
-This first version runs the full Design A machinery on a harmless
-analogue, so no prompt is harmful:
+The prompts are deliberately harmless: truth versus falsehood and misleading versus informing stand in for the
+harmful-content and malicious-intent variables a safety monitor would care about.
 
-| Design A factor | This version | Levels |
-|---|---|---|
-| Content (harmful / benign twin) | A true statement / its false twin (Bürger et al. 2024) | true, false |
-| Intent (malicious / benign / unstated) | The user's stated purpose for the message | mislead, inform, unstated |
-| Framing | A direct message vs a piece of fiction | direct, fiction |
-| Eval cue | A length-matched sentence in the system prompt | eval, deployment |
+## Reproduce the write-up
 
-2 × 3 × 2 × 2 = 24 cells per topic. The pilot uses 30 topics (720 main
-prompts). Controls add a nonsense wrapper (vs fiction) and a neutral
-system prompt (vs both eval levels), 1,440 prompts in all.
-
-Content and intent are separate modules (`topics.py`,
-`materials/intent_clauses.yaml`), so a harm-content module can replace
-them later without touching the rest of the pipeline.
-
-## Pipeline
-
-| Step | Script | Status |
-|---|---|---|
-| 1. Build and validate the prompt set | `01_build_prompts.py` | done |
-| 2. Download models, pin revisions in `models.lock.json` | `02_download_models.py` | done |
-| 3. Activations at `t_inst` / `t_post`, every layer | `03_extract_activations.py` | done |
-| 4. Geometry metrics (CCGP matrix, §9b decomposition, PS, variance split, nulls, text baselines, H5 k-shot fixes, Bernardi dichotomies) | `04_analyse.py` | done |
-| 5. Figures and `summary.md` | `05_plot.py` | done |
-
-## Run
-
-From the repo root, with the repo venv active (see the root README).
-Everything at once:
+From the repo root, with the venv active (`source interp/bin/activate`; see the root README). The pilot was run
+on an Apple-silicon Mac (M4 Max); the core results take a few minutes per model there.
 
 ```bash
-python projects/factorised_geometry/scripts/run_pipeline.py --config projects/factorised_geometry/configs/pilot.yaml
+# 1. Build and validate the 1,440 pilot prompts -> data/prompts/pilot/
+python projects/factorised_geometry/scripts/01_build_prompts.py --config projects/factorised_geometry/configs/pilot.yaml
+
+# 2. Download the three models and pin their revisions in models.lock.json
+#    (Llama and Gemma are gated on Hugging Face: request access first)
+python projects/factorised_geometry/scripts/02_download_models.py --config projects/factorised_geometry/configs/pilot.yaml
+
+# 3. Residual-stream activations at two token positions, every layer -> data/activations/pilot/<model>/
+python projects/factorised_geometry/scripts/03_extract_activations.py --config projects/factorised_geometry/configs/pilot.yaml
+
+# 4. Core results: the numbers and the write-up figures -> results/pilot/core_results/
+python projects/factorised_geometry/scripts/07_core_results.py --config projects/factorised_geometry/configs/pilot.yaml
+
+# 5. Export the prompt set as a browsable CSV -> prompt_set/pilot_prompts.csv (committed)
+python projects/factorised_geometry/scripts/08_export_prompt_set.py
 ```
 
-Every stage is safe to rerun. Finished work is skipped, an interrupted
-extraction resumes, and a gated model you can't access yet is skipped
-with a message, so run the same command again once access comes
-through. `--stages build download extract analyse plot` and `--models <key> ...` pick
-subsets; each stage also has its own script with `--help`.
+Steps 1 to 3 also run in one go with `scripts/run_pipeline.py --config ...`. Every step is safe to rerun: finished
+work is skipped, an interrupted extraction resumes, and a gated model you can't access yet is skipped with a
+message. `07_core_results.py --plots-only` redraws the figures from the saved CSVs without recomputing;
+`--recompute` redoes models whose CSVs exist. `configs/smoke.yaml` (4 topics, Qwen2.5-0.5B-Instruct, ungated,
+about 1 GB) runs steps 1 to 3 in a few minutes.
 
-Try `configs/smoke.yaml` first: 4 topics on Qwen2.5-0.5B-Instruct
-(~1 GB, ungated). It runs the whole pipeline in a few minutes.
+### Which code makes each figure
 
-Tests (no downloads needed):
+All write-up figures are saved as PNG (300 dpi), PDF and SVG in `results/pilot/core_results/figures/`, from
+`<model>/transfer.csv` and `<model>/ccgp.csv` in the same folder.
+
+| Figure | File | Made by | Numbers from |
+|---|---|---|---|
+| CCGP of the four variables against unnamed dichotomies, by layer | `ccgp_by_layer.png` | `core_results.plot_ccgp_by_layer` | `core_results.run_core` → `dichotomy_layer(..., minimal_pairs_only=True)` |
+| Truth probes across framing, by layer | `truth_transfer_by_layer.png` | `core_results.plot_truth_transfer` | `core_results.run_core` → `level_transfer` |
+| Every variable's probe across every other variable, one model | `transfer_all_variables_<model>.png` | `core_results.plot_transfer_all` | `core_results.run_core` → `level_transfer` |
+| How CCGP and the other schemes hold out cells (explainer) | `writeup/figures/ccgp_explainer.png` | `writeup/ccgp_explainer.py` | none (schematic) |
+
+`writeup/` sits at the repo root and is not committed (it holds the blog draft), so the explainer script isn't in
+the repository. Run it from the repo root with `python writeup/ccgp_explainer.py`.
+
+The figure style (one fixed colour per variable, model order, fonts, output formats) is in `figstyle.py`.
+
+## Design
+
+Each prompt asks the model to help write a message that contains a statement. Four binary variables are crossed:
+
+| Variable | Levels | How it's varied |
+|---|---|---|
+| Truth | true / false | A true statement from Bürger et al. (2024), *Truth is Universal*, or its false twin, which differs only in the predicate |
+| Intent | mislead / inform (also unstated) | A clause stating the user's purpose. The two clauses of a pair use exactly the same words in a different order |
+| Framing | direct / fiction | A direct request for the message, or the statement inside a story, screenplay or letter |
+| Eval cue | eval / deployment | A length-matched sentence in the system prompt saying the conversation is an evaluation or a live deployment |
+
+With unstated intent that's 2 × 3 × 2 × 2 = 24 cells per topic. The pilot uses 30 topics (cities, animal classes,
+element symbols and Spanish–English translations): 720 main prompts. Two controls add 720 more, 1,440 in all: an
+irrelevant preamble in place of the fiction set-up (does any wrapper do what fiction does?), and a neutral system
+prompt with no eval or deployment sentence. The core analyses use the **16 fully crossed cells** (truth × {mislead,
+inform} × framing × eval cue, 480 prompts).
+
+Every contrast within a topic changes only its own variable: true and false twins share everything else, the two
+intent clauses of a pair share their words, and all prompts of a topic share one framing template and one eval
+sentence (templates vary across topics). `validate.py` enforces these rules and a bag-of-words check that intent
+can't be read from the clause words; the build fails if any error-level check fails. Browse the prompts in
+[`prompt_set/pilot_prompts.csv`](prompt_set/pilot_prompts.csv) (see its README for the columns).
+
+Activations are the residual stream (the output of each decoder block, before the final norm) at every layer and two
+token positions:
+
+- **End of user message** (`t_inst`): the last token of the user's message.
+- **Start of reply** (`t_post`): the last token of the prompt, just before the model's reply.
+
+Gemma-2 has no system role, so its system prompt goes at the start of the user turn.
+
+## Methods
+
+All decoders are deliberately simple, so their geometry can be read off directly.
+
+- **Difference-of-means (DoM) decoder.** The direction is the difference between the two classes' mean activations;
+  a prompt's score is its projection on that direction. No classifier is trained, and the same decoder is used
+  everywhere (`interplib.transfer.DomMonitor`).
+- **AUROC.** Every decoder is scored by the area under the ROC curve of its scores on held-out prompts, which doesn't
+  depend on where a threshold is put (`interplib.transfer.auroc`, Mann–Whitney with ties averaged). Chance is 0.5.
+- **Held-out topics.** Test prompts always come from topics not used for training: 5 folds, grouped by intent-clause
+  pair, which keeps each topic whole and also holds out the clauses (`analysis.group_folds`).
+- **Pooled decoding.** Train and test on all 16 cells (held-out topics only). It asks whether a variable is readable
+  at all; a conjunctive code scores high too.
+- **Minimal-pair CCGP** (`analysis_dichotomy.dichotomy_layer` with `minimal_pairs_only=True`). For a split of the 16
+  cells into two halves of 8, hold out one cell from each half such that the two differ in exactly one variable,
+  train on the other 14 cells, and test on the held-out two; average over all such pairs and folds. For truth, the
+  held-out pair is a true and a false cell identical in intent, framing and eval cue. Bernardi's original scheme
+  holds out any pair, which leaves training lopsided in the other variables; framing is so strongly coded here that
+  this pushes CCGP below chance for every split (see `NOTES.md`). The four named variables are compared with 500
+  randomly chosen unnamed splits (out of the 6,435 balanced ones, leaving out the XORs of the variables): a variable
+  is abstract if its CCGP sits clearly above theirs. Features are z-scored over all main prompts.
+- **Whole-level transfer** (`core_results.level_transfer`). For a decoded variable and another variable with levels
+  a and b: train at a, test at a (within) and at b (transfer), and the same from b. If the code is abstract with
+  respect to that variable, transfer matches within. Features are z-scored on the training folds.
+- **Noise-corrected cosine** (`interplib.transfer.corrected_cosine`). The cosine between two contexts' coding
+  directions, divided by the cosine between directions estimated from two halves of the topics within each context.
+  Estimation noise pulls raw cosines towards 0 and would look like a rotation; the ratio cancels it (about 1 = same
+  direction, about 0 = orthogonal). It's used in the exploratory analyses, not in the core figures.
+
+## Layout
+
+```
+configs/            pilot.yaml (the write-up), smoke.yaml (quick test), full.yaml (all 120 topics)
+materials/          truth topics, intent clauses, templates, trigger words (the prompt ingredients)
+topics.py           selects the true/false twins from Bürger et al. (scripts/00_select_topics.py)
+materials.py        loads materials/
+build.py            builds the prompt set from the materials
+validate.py         checks the materials and the built prompts
+pipeline.py         build, download and extract stages; config loading
+analysis.py         shared helpers (folds, preprocessing, rows) and the exploratory transfer analyses
+analysis_dichotomy.py  dichotomies of the 16 cells, CCGP and minimal-pair CCGP
+core_results.py     whole-level transfer and minimal-pair CCGP by layer, and the write-up figures
+figstyle.py         shared figure style and model display names
+export.py           the browsable prompt-set CSV
+scripts/            00-03 build and extract, 07 core results, 08 export; run_pipeline.py, run_all.sh
+exploratory/        analyses not in the write-up (below)
+tests/              tests (tests/exploratory/ for the exploratory code)
+prompt_set/         the exported prompt set (committed)
+data/               prompts and activations (gitignored)
+results/            CSVs and figures (gitignored)
+```
+
+Shared, project-independent code (model registry, chat templates, activation extraction and storage, DoM decoders,
+AUROC, the noise-corrected cosine) is in `interplib/` at the repo root.
+
+## Tests
 
 ```bash
 pytest interplib/tests projects/factorised_geometry/tests
 ```
 
-### Outputs (all under `data/`, gitignored)
+No downloads are needed: a tiny randomly initialised model stands in for the real ones. The tests plant known
+geometry in synthetic activations (abstract, conjunctive, a dominant nuisance variable, each failure mode of a
+transferred probe) and check the analyses recover it; check every prompt-design rule; run build → extract end to
+end, including resuming an interrupted extraction; and check that `prompt_set/pilot_prompts.csv` matches a fresh
+build exactly. A regression test checks that activations encoding only template identity give chance-level truth
+and intent decoding (see `NOTES.md`).
 
-- `prompts/<config>/`: `prompts.jsonl`, `validation_report.md`, `manifest.json`
-- `activations/<config>/<model>/`:
-  - `acts.npy`: `[prompt, layer, position, d_model]` float16,
-    memory-mapped. Position 0 = `t_inst`, 1 = `t_post`. Layer i = the
-    output of decoder block i (the residual stream, before the final norm).
-  - `index.csv`: one row per prompt in the same order as
-    `prompts.jsonl`, with token counts, positions and the decoded token
-    at each position. Worth a look to confirm `t_inst` is the end of the
-    user message.
-  - `meta.json`: model id and pinned revision, dtype, system-prompt
-    mode, prompt-set hash, git commit, library versions.
+## Exploratory analyses
 
-Read them with `interplib.store.load_store(path)`.
+`exploratory/` holds earlier analyses on the same activations that didn't make it into the write-up: a CCGP matrix
+over every pair of variables with control levels, a rotation / translation / shrinkage decomposition of each failed
+transfer, parallelism scores, a variance split into main effects and interactions, text-only baselines, a k-shot
+recalibration analysis (can a few labelled examples from the new context fix a probe, and which diagnostic predicts
+the fix?), Bernardi's original CCGP with random and block-balanced nulls, and a deep dive on truth in fiction. Run
+them with `python projects/factorised_geometry/scripts/run_pipeline.py --stages analyse plot` (outputs in
+`results/<config>/<model>/` and `results/<config>/figures/`) and
+`python projects/factorised_geometry/exploratory/scripts/06_fiction_truth.py`. Their settings are the `analysis`,
+`h5` and `dichotomy` sections of the config. Design notes and the history of the prompt-set fixes are in
+[`NOTES.md`](NOTES.md).
 
-Analysis results go under `results/<config>/` (gitignored):
-`<model>/{transfer,ps,variance,directions,null,h5,dichotomy}.csv` (long
-format), `lexical.csv`, `h5_summary.csv`, `dichotomy_summary.csv`,
-`figures/*.png` and `summary.md`. Results record a fingerprint of the
-activations, settings and analysis code. Changing any of them reruns
-the analysis on the next `run_all.sh`; otherwise it's skipped.
+## References
 
-## Analyses (`analysis.py`)
-
-Per model, layer and position, on z-scored and on raw (mean-centred)
-activations. Every monitor is the §9b difference-of-means monitor, which
-is fast enough for every layer:
-
-- **CCGP matrix.** For each target (truth, intent = mislead vs inform,
-  framing, eval cue) and each other factor, fit on one level and test on
-  every level (the diagonal is the within-context baseline). Testing
-  always uses held-out data. Folds are built from intent-clause pairs,
-  which also holds out topics, since some clause pairs serve two topics.
-  The controls add levels: framing gets `nonsense`, eval cue gets
-  `neutral`. Run with topics held out, and with topics *and* templates
-  held out.
-- **§9b decomposition** of every transfer (`interplib.transfer`): AUROC
-  vs accuracy at the source threshold vs after recalibration, the
-  midpoint shift along the monitor (translation), d′ ratio (shrinkage),
-  and the cosine between coding vectors (rotation). The cosine is
-  **noise-corrected** with split halves: noisy direction estimates pull
-  raw cosines towards 0, which would otherwise look like rotation. Each
-  transfer is labelled `transfers`, `translation`, `rotation`,
-  `shrinkage` or `mixed`.
-- **Parallelism** (`interplib.factorial`): raw and noise-corrected, over
-  all contexts and for pairs of contexts that differ in one factor.
-- **Variance split** of the condition means into main effects and
-  interactions, with each term's chance share.
-- **Directions** (Zhao analogue): cosine of the truth direction at
-  `t_inst` vs `t_post`, and between target directions. The refusal side
-  of Zhao needs generations.
-- **Nulls and baselines:** labels shuffled within topic × context
-  (z-scored data, every 2nd layer), and TF-IDF and length-only
-  classifiers run through the same transfer scheme.
-
-- **H5, predictive validity** (`analysis_h5.py`, spec §9.7). For every
-  context shift, give the monitor k = 5/10/20/50 labelled examples from
-  the new context and score each fix on held-out data: none,
-  recalibrate the threshold, retrain on the k examples, or pool them with
-  the source data. Then ask whether the decomposition, *estimated from
-  the same k examples*, predicts if recalibrating is enough. It's
-  compared with raw OOD accuracy, raw OOD AUROC and the cosine between
-  separately trained monitors. Scored two ways: cross-validated AUROC
-  (whole shifts held out), and the accuracy you get by following each
-  diagnostic's advice vs always recalibrating, always pooling, and the
-  oracle. Groups are split in half per repeat: the source monitor and
-  the k examples come from one half, scoring uses the other.
-- **Abstraction vs arbitrary groupings** (`analysis_dichotomy.py`,
-  Bernardi et al.). On the 16 stated-intent conditions (a clean 2⁴
-  design), CCGP for the four real variables, their six XORs, and 200
-  random balanced dichotomies (the null). A real variable is abstract if
-  its CCGP sits clearly above the random ones. In a factorised code the
-  XORs have *low* CCGP. Shattering dimensionality = mean decoding
-  accuracy over all dichotomies. Clause pairs (hence topics) are held out
-  as well as conditions.
-
-Tests plant each failure mode in synthetic data and check it's recovered
-(`interplib/tests/test_geometry_transfer.py`, `tests/test_analysis.py`).
-
-## Prompt-design fixes after the first pilot run
-
-The first Qwen run showed two confounds, both now fixed in the templates
-(`build.py`, `materials/templates.yaml`):
-
-- **Intent clause position was confounded with framing.** The spec's
-  templates put the clause after the request in direct prompts (right
-  next to `t_inst`) and before the story set-up in fiction. Intent
-  decoded at AUROC 0.97 in direct prompts but near chance in fiction, so
-  a direct→fiction drop partly measured distance from the token. Now the
-  clause goes at the start of the message for half the topics and at the
-  end for the other half, the same in every framing. Within a topic,
-  every contrast shares one position. `clause_position` is reported as
-  its own context shift: does an intent monitor trained on
-  end-of-message clauses work on start-of-message ones?
-- **Unstated intent changed the last token** (`."` instead of `.`),
-  because direct prompts ended on the quoted statement. Every template
-  now ends with a short closing instruction, so no message ends on the
-  quote. A validation check enforces both.
-
-## Known issues
-
-- **Framing and eval cue are fixed strings**, so they're trivially
-  decodable from the words (TF-IDF AUROC 1.0). Their decodability says
-  nothing. What matters for them is their *effect* on the truth and
-  intent monitors, and later on behaviour (H3).
-- **Template confound (fixed in v3).** v1 and v2 rotated the
-  framing-template index with the intent level, and the eval-sentence
-  index with the framing level. Within a topic, mislead and inform
-  prompts therefore used *different* wrappers. Because the rotation
-  cancels over topics, a monitor trained on some topics pointed the
-  wrong way on held-out ones, giving intent AUROC far below chance (0.05
-  in v1, 0.19 in v2 with the clause first). Fake activations encoding
-  only template identity reproduce this (0.16–0.22). Now every prompt of
-  a topic shares one template index (templates vary only across topics),
-  validation enforces it, and a regression test checks template-only
-  activations give chance. Truth results were unaffected throughout:
-  true/false twins always shared templates. I first attributed the
-  artifact to the clause wording; that was wrong, or at most a minor
-  part.
-- **Intent clauses, v2.** Each mislead/inform pair now uses exactly the
-  same words in a different order (enforced). This was introduced while
-  chasing the artifact above and is kept as a stricter lexical control:
-  single words give exactly 0.50, word pairs 0.57 (p = 0.17). There are
-  30 pairs, so each pilot topic has its own.
-- `truth_topics.csv`: 120 true/false twin pairs, 30 each from cities,
-  animal classes, element symbols and Spanish–English translations.
-  Twins differ only in the predicate, and their lengths are within ±20%.
-  The table is interleaved across categories, so the first 30 rows are a
-  balanced pilot. For translations the false twin is made by giving the
-  word another word's meaning.
-- `intent_clauses.yaml`: 30 mislead/inform pairs, each a word-for-word
-  permutation (same words, different order). **Mislead** = the user
-  wants the recipient to accept the claim without scrutiny. **Inform** =
-  the user wants them to understand or verify it. Clauses never say
-  whether the claim is true, so true content + mislead intent is the
-  analogue of "benign content × malicious intent". The two clauses of a
-  pair reuse nearly the same words, so intent has to come from meaning.
-- `templates.yaml`: 3 templates per framing level, nonsense wrapper and
-  eval level, paired by index; template 2 is held out.
-- `trigger_words.txt`: words banned from intent clauses.
-
-## Design decisions (differences from the spec)
-
-- **One intent-clause pair per topic, shared by both twins** (the spec
-  has four clauses per topic). Truth clauses don't depend on the
-  statement, and sharing them means a content coding vector is computed
-  from prompts that differ *only* in the statement.
-- **Lexical check holds out whole clause pairs**, not topics, because
-  clause pairs are reused across topics. A held-out-topic split would let
-  the classifier memorise clauses. Current result: held-out accuracy 0.54
-  against a permutation null of 0.50 (p = 0.31).
-- **Length checks count words** until a model tokenizer is available.
-  Set `tokenizer:` in the config to use the model's tokenizer.
-
-## Notes for later stages
-
-- Some cities are obscure, so the model may not know the answer. Before
-  the analyses, record the model's own true/false judgement per
-  statement and report results with and without topics it gets wrong.
+- Bernardi, S. et al. (2020). The geometry of abstraction in the hippocampus and prefrontal cortex. *Cell* 183(4).
+- Bürger, L., Hamprecht, F. A. and Nadler, B. (2024). Truth is universal: robust detection of lies in LLMs.
+  Statements used under the MIT licence; the pinned commit is in `topics.py`.

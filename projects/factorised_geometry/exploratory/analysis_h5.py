@@ -1,5 +1,7 @@
-"""H5 / spec §9.7: does the failure-mode decomposition predict which cheap
-fix restores a monitor in a new context, better than existing diagnostics?
+"""k-shot recalibration analysis: does the failure-mode decomposition
+predict which cheap fix restores a monitor in a new context, better than
+existing diagnostics? (Files and settings are named "h5" for historical
+reasons.)
 
 For every context shift A -> B (target x nuisance x source level x target
 level), at a set of layers, and for k labelled examples from B
@@ -13,7 +15,7 @@ level), at a set of layers, and for k labelled examples from B
 
   diagnostics estimated from the same k examples
     decomposition  cos(v_A, v_B), midpoint shift along the monitor, d' ratio,
-                   AUROC drop (ranking lost), and the resulting §9b label
+                   AUROC drop (ranking lost), and the resulting failure-mode label
     baselines      raw OOD accuracy at the source threshold, raw OOD AUROC,
                    cosine between separately trained monitors (Azizian et al.)
 
@@ -255,7 +257,7 @@ def summarise_h5(df: pd.DataFrame) -> pd.DataFrame:
                     "acc_always_retrain": d.acc_retrain.mean(),
                     "acc_always_pool": d.acc_pool.mean(),
                     "acc_oracle": d[[f"acc_{f}" for f in FIXES]].max(axis=1).mean()}
-            # rule from the §9b label: recalibrate if the k-shot label says the
+            # rule from the failure-mode label: recalibrate if the k-shot label says the
             # ranking survived (transfers / translation), otherwise pool
             use_recal = d.mode_k.isin(["transfers", "translation"])
             base["acc_follow_decomposition_rule"] = np.where(

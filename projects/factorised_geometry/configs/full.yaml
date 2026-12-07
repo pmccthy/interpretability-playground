@@ -1,4 +1,4 @@
-# Full run (spec §3): 120 topics x 24 cells = 2,880 main prompts, plus controls.
+# Full run: 120 topics x 24 cells = 2,880 main prompts, plus controls.
 build:
   name: full
   n_topics: 120
@@ -30,7 +30,7 @@ analysis:
   splits: [topic, topic+template]
   n_jobs: -1               # all cores
 
-h5:                        # spec §9.7: does the decomposition predict the fix?
+h5:                        # exploratory k-shot recalibration analysis: does the decomposition predict the fix?
   ks: [5, 10, 20, 50]      # labelled examples from the new context
   repeats: 5
   layer_stride: 4

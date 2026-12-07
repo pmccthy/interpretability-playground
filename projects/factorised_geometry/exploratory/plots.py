@@ -5,12 +5,12 @@ can be regenerated without touching activations.
 
   ccgp_by_layer_<position>.png  within-context vs cross-context AUROC by depth
   ccgp_matrix.png               target x context-shift transfer AUROC, best layer
-  failure_modes.png             §9b decomposition of every transfer, best layer
+  failure_modes.png             failure-mode decomposition of every transfer, best layer
   ps_by_layer.png               noise-corrected parallelism by depth
   variance.png                  main effects vs interactions by depth
   directions.png                Zhao analogue: content direction across positions
   dichotomies.png               Bernardi CCGP: real variables vs XORs vs random groupings
-  h5_fixes.png                  k-shot fixes, and how well each diagnostic predicts them
+  h5_fixes.png                  k-shot recalibration: which fix works, and which diagnostic predicts it
   summary.md                    key numbers per model
   h5_summary.csv, dichotomy_summary.csv
 """
@@ -418,7 +418,7 @@ def fig_h5(h5s: pd.DataFrame, out: Path):
     if not targets:
         fig, ax = plt.subplots(figsize=(4, 1.5))
         ax.axis("off")
-        ax.text(0.5, 0.5, "no H5 results (too few topics?)", ha="center", color=INK_2)
+        ax.text(0.5, 0.5, "no k-shot recalibration results (too few topics?)", ha="center", color=INK_2)
         fig.savefig(out)
         plt.close(fig)
         return
@@ -431,7 +431,7 @@ def fig_h5(h5s: pd.DataFrame, out: Path):
             ax.plot(xs, x[f"acc_always_{fix}"], marker="o", color=FIX_COLOR[fix], label=f"always {fix}")
         ax.plot(xs, x.acc_oracle, color=INK, ls=":", label="oracle (best fix per shift)")
         ax.plot(xs, x.acc_follow_decomposition_rule, color=SERIES[4], marker="s",
-                label="follow §9b label (recal. if ranking kept, else pool)")
+                label="follow decomposition label (recal. if ranking kept, else pool)")
         ax.set_xticks(xs, [str(int(k)) for k in x.k])
         ax.set_ylabel(f"{LABEL[target]}\nheld-out accuracy in new context")
         ax = axes[i, 1]
@@ -447,7 +447,7 @@ def fig_h5(h5s: pd.DataFrame, out: Path):
         ax.set_xlabel("labelled examples from the new context (k)")
     axes[0, 0].legend(fontsize=7.5, loc="lower right")
     axes[0, 1].legend(fontsize=7.5, loc="lower right")
-    fig.suptitle("H5: which fix works with k labels, and which diagnostic predicts it "
+    fig.suptitle("k-shot recalibration: which fix works with k labels, and which diagnostic predicts it "
                  "(all models, all shifts)", color=INK)
     fig.tight_layout()
     fig.savefig(out)
@@ -476,8 +476,8 @@ def summary_extra_md(res, h5s, dsum) -> str:
                          f"{n95:.2f} | {r.ccgp:.2f} |")
         lines.append("")
     if h5s is not None and len(h5s):
-        lines += ["## H5: fixing a monitor with k labelled examples (all models)", "",
-                  "| target | k | none | recalibrate | retrain | pool | follow §9b label | oracle | "
+        lines += ["## k-shot recalibration: fixing a monitor with k labelled examples (all models)", "",
+                  "| target | k | none | recalibrate | retrain | pool | follow decomposition label | oracle | "
                   + " | ".join(f"predicts 'recal. enough': {n}" for n in FEATURE_SETS_NAMES) + " |",
                   "|---" * (8 + len(FEATURE_SETS_NAMES)) + "|"]
         # to_dict, not itertuples: column names with brackets get renamed in namedtuples

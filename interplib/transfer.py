@@ -1,6 +1,6 @@
 """Why does a linear monitor trained in one context fail in another?
 
-Implements the failure-mode decomposition from Design A §9b. Take a
+Decomposes a monitor's failure in a new context. Take a
 binary variable (e.g. true vs false), a source context A and a target
 context B. The monitor trained in A is the difference-of-means direction
 
@@ -23,7 +23,7 @@ separates translation from the other two. Shifts of the midpoint
 orthogonal to w don't affect this monitor.
 
 Difference-of-means is used (not logistic regression) because it is the
-monitor §9b defines, it is fast enough to run at every layer, and its
+monitor being studied, it is fast enough to run at every layer, and its
 geometry is exactly the quantities above.
 """
 
@@ -164,7 +164,7 @@ class ModeThresholds:
 
 def failure_mode(r: TransferResult, cos_corrected: float | None = None,
                  t: ModeThresholds = ModeThresholds()) -> str:
-    """Label a transfer with the §9b mode that best describes it:
+    """Label a transfer with the failure mode that best describes it:
     'transfers', 'translation', 'rotation', 'shrinkage' or 'mixed'.
 
     Pass `cos_corrected` (from `corrected_cosine`) so that estimation noise,

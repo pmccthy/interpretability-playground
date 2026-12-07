@@ -1,5 +1,8 @@
-"""Geometry analyses on the stored activations (spec §9, analyses 1-4 and
-the §9b decomposition), per model, position and layer.
+"""Exploratory geometry analyses on the stored activations, per model,
+position and layer: a CCGP matrix over every pair of variables, the
+rotation / translation / shrinkage decomposition of each transfer,
+parallelism, a variance split and directions. Also the shared helpers the
+core results use (folds, preprocessing, row selection).
 
 Targets (binary; positive class first):
   content   true vs false
@@ -30,7 +33,7 @@ Targets (binary; positive class first):
    (its degrees of freedom / total).
 Nulls: target labels shuffled within topic x context (CCGP and PS).
 
-Everything uses the difference-of-means monitor of §9b (fast enough for
+Everything uses the difference-of-means monitor (fast enough for
 every layer). Results are long-format CSVs in results/<config>/<model>/.
 """
 
@@ -357,7 +360,7 @@ def analyse_model(acts_dir: Path, prompts: pd.DataFrame, out_dir: Path,
 
 
 def lexical_baselines(prompts: pd.DataFrame, cfg: AnalysisConfig) -> pd.DataFrame:
-    """Spec §9 nulls: a TF-IDF classifier on the prompt text (system +
+    """Text-only baselines: a TF-IDF classifier on the prompt text (system +
     user) and a length-only classifier, run through exactly the same
     transfer scheme as the activation monitors. Activation results should
     clearly beat these to mean anything beyond surface features."""

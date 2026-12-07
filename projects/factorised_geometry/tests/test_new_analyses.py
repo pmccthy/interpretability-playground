@@ -110,7 +110,8 @@ def test_conjunctive_code(prompts):
 
 
 def test_template_identity_alone_gives_chance(prompts):
-    """Regression test for the v1-v2 template confound. Activations that
+    """Regression test for the template confound of the first two prompt
+    sets (see NOTES.md). Activations that
     encode ONLY which framing template and eval sentence a prompt used
     (no factor information at all) must give chance-level held-out AUROC for
     every target that isn't itself a template (truth, intent). Under the old

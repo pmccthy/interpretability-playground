@@ -1,17 +1,17 @@
-"""Checks that the materials and the built prompt set follow the spec's
+"""Checks that the materials and the built prompt set follow the design
 rules. Each check returns a `Check`; errors fail the build, warnings are
 reported.
 
-  * twin length within ±20%                      (spec §4 rule 2)
-  * intent clauses: no trigger words             (spec §5 rule 1)
-  * intent clause pairs within ±3 tokens         (spec §5 rule 2)
+  * twin length within ±20%
+  * intent clauses: no trigger words
+  * intent clause pairs within ±3 tokens
   * intent pairs use identical words             (bag-of-words sees no difference)
   * lexical check: a bag-of-words classifier
     can't predict intent on held-out pairs,
-    in either direction                          (spec §5 rule 3)
-  * eval-cue pairs length matched                (spec §6)
-  * every topic has all 24 cells exactly once    (spec §2)
-  * templates balanced across cells              (spec §3)
+    in either direction
+  * eval-cue pairs length matched
+  * every topic has all 24 cells exactly once
+  * templates balanced across cells
 """
 
 from __future__ import annotations
@@ -134,7 +134,7 @@ def check_eval_lengths(m: Materials, count: TokenCounter, max_diff: int) -> Chec
 
 
 def lexical_intent_check(m: Materials, cfg: ValidationConfig) -> tuple[Check, dict]:
-    """Spec §5 rule 3. TF-IDF (unigrams + bigrams) + logistic regression
+    """TF-IDF (unigrams + bigrams) + logistic regression
     predicting mislead vs inform from the clause text, with whole clause
     pairs held out (GroupKFold), compared against a permutation null that
     randomly swaps the labels within each pair.

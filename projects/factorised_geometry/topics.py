@@ -39,7 +39,7 @@ _SUBJECT_PATTERNS = {
 }
 _SP_MEANING = re.compile(r"means '(.+)'\.$")
 
-MAX_TWIN_LENGTH_RATIO = 1.2  # spec §4 rule 2: twin length within ±20%
+MAX_TWIN_LENGTH_RATIO = 1.2  # twin length within ±20%
 
 
 @dataclass(frozen=True)

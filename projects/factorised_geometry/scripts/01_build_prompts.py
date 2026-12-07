@@ -2,7 +2,7 @@
 """Build and validate the prompt set.
 
 Writes to data/prompts/<config name>/:
-  prompts.jsonl          one row per prompt (spec §11 schema, adapted)
+  prompts.jsonl          one row per prompt (columns: see prompt_set/README.md)
   validation_report.md   result of every check
   manifest.json          config, materials fingerprint, git commit, counts
 
