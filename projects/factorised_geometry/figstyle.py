@@ -99,7 +99,7 @@ def apply_style() -> None:
         "figure.dpi": 100,
         "savefig.dpi": 300,
         "savefig.bbox": "tight",
-        "savefig.pad_inches": 0.04,
+        "savefig.pad_inches": 0.08,
         "svg.fonttype": "none",       # keep text as text in SVGs
         "pdf.fonttype": 42,           # embed TrueType, keeps text editable
     })

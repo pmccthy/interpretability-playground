@@ -119,3 +119,4 @@ def test_end_to_end(prompts, tmp_path):
     assert cc[cc.kind == "mixture"].dichotomy.nunique() == 12
     paths = make_figures(tr, cc, tmp_path / "fig")
     assert len(paths) == 3 and all(p.exists() for p in paths)
+    assert all(p.with_suffix(e).exists() for p in paths for e in (".pdf", ".svg"))
