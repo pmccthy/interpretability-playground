@@ -30,7 +30,7 @@ Matching rules (these are what make the geometry analyses clean):
     index = (topic // 3) % 3), so every cell sees every template about
     equally often and "condition" never collapses to one string.
 
-  (v1-v2 rotated the template index with the intent level and the eval
+  (The first two versions of the prompt set rotated the template index with the intent level and the eval
   index with the framing level. Within a topic, mislead and inform then
   used different wrappers, and since the rotation cancels over topics, a
   monitor trained on some topics pointed the wrong way on held-out ones:

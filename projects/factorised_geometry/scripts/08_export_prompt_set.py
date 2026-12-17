@@ -1,6 +1,8 @@
 #!/usr/bin/env python
-"""Export the prompt set to prompt_set/<config name>_prompts.csv (committed,
-browsable on GitHub). The prompts are built fresh from materials/, so
+"""Export the prompt set to prompt_set/<config name>_prompts.csv, plus
+core_prompts.csv (the 16 fully crossed conditions), main_prompts.csv and
+control_prompts.csv, which are small enough for GitHub to show as
+searchable tables (all committed). The prompts are built fresh from materials/, so
 data/ isn't needed. If data/prompts/<config name>/prompts.jsonl exists,
 the export is also compared with it and any difference is reported.
 
@@ -26,9 +28,12 @@ def main() -> None:
     ap.add_argument("--config", type=Path, default=PILOT_CONFIG)
     args = ap.parse_args()
 
-    out = write_export(args.config)
+    written = write_export(args.config)
     df = build_export_frame(args.config)
-    print(f"{len(df)} prompts, {df.topic_id.nunique()} topics -> {out}")
+    print(f"{len(df)} prompts, {df.topic_id.nunique()} topics")
+    for path in written:
+        n = sum(1 for _ in path.open(encoding="utf-8")) - 1
+        print(f"  {n:5d} rows, {path.stat().st_size / 1024:6.0f} KB -> {path}")
 
     built = load_config(args.config).prompts_dir / "prompts.jsonl"
     if not built.exists():

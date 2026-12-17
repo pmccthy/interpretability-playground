@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# One command for everything: tests -> smoke run -> pilot run
-# (each run = build, download, extract, analyse, plot).
+# One command for everything: tests -> smoke run -> pilot run -> core results
+# (each run = build, download, extract; then the write-up analyses on the pilot).
 #
 #   bash projects/factorised_geometry/scripts/run_all.sh
 #
@@ -26,17 +26,20 @@ caffeinate -dims -w $$ &   # keep the Mac awake until this script exits
 step() { echo; echo "=== $(date '+%H:%M:%S') $* ==="; }
 CFG=projects/factorised_geometry/configs
 
-step "1/3 tests"
+step "1/4 tests"
 pytest -q interplib/tests projects/factorised_geometry/tests || { echo "TESTS FAILED, stopping"; exit 1; }
 
-step "2/3 smoke run (Qwen2.5-0.5B, 4 topics)"
+step "2/4 smoke run (Qwen2.5-0.5B, 4 topics)"
 python projects/factorised_geometry/scripts/run_pipeline.py --config "$CFG/smoke.yaml" \
   || { echo "SMOKE RUN FAILED, stopping"; exit 1; }
 
-step "3/3 pilot run (Qwen2.5-7B, Gemma-2-9B, Llama-3.1-8B)"
-echo "Finished stages are skipped; results -> projects/factorised_geometry/results/pilot/"
+step "3/4 pilot run (Qwen2.5-7B, Gemma-2-9B, Llama-3.1-8B)"
+echo "Finished stages are skipped; activations -> projects/factorised_geometry/data/activations/pilot/"
 python projects/factorised_geometry/scripts/run_pipeline.py --config "$CFG/pilot.yaml"
 status=$?
+
+step "4/4 core results (write-up figures)"
+python projects/factorised_geometry/scripts/07_core_results.py --config "$CFG/pilot.yaml" || status=1
 
 step "finished (exit $status)"
 [ $status -ne 0 ] && echo "Some models were skipped (probably Llama, pending access). Rerun this script once access is granted."

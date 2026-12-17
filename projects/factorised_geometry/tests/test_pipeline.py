@@ -1,5 +1,6 @@
 """End-to-end test of the build -> extract stages with a tiny in-memory
-model standing in for the real one (no downloads).
+model standing in for the real one (no downloads; the `cfg` fixture is in
+conftest.py).
 
 Run from the repo root:  pytest projects/factorised_geometry/tests
 """
@@ -13,32 +14,7 @@ import pytest
 pytest.importorskip("torch")
 
 from interplib.store import load_store  # noqa: E402
-from interplib.tests.test_extraction import TEMPLATE, make_model, make_tokenizer  # noqa: E402
 from projects.factorised_geometry import pipeline  # noqa: E402
-
-
-@pytest.fixture
-def cfg(tmp_path, monkeypatch):
-    """Smoke config with all outputs redirected into tmp_path and a fake
-    model registry entry."""
-    monkeypatch.setattr(pipeline, "DATA", tmp_path / "data")
-    monkeypatch.setattr(pipeline, "RESULTS", tmp_path / "results")
-    monkeypatch.setattr(pipeline, "LOCK_FILE", tmp_path / "models.lock.json")
-    pipeline.LOCK_FILE.write_text(json.dumps({"tiny": {"hf_id": "tiny", "revision": "abc123"}}))
-
-    tok = make_tokenizer(TEMPLATE)
-    model = make_model("llama", len(tok))
-    calls = {"n": 0}
-
-    def fake_load(spec, device=None, dtype=None, revision=None, **_):
-        calls["n"] += 1
-        return model, tok
-
-    import interplib.models
-    monkeypatch.setattr(interplib.models, "load_hf_model", fake_load)
-    c = pipeline.load_config(pipeline.PROJ / "configs" / "smoke.yaml")
-    c = replace(c, models=("tiny",), extraction=replace(c.extraction, device="cpu"))
-    return c, calls
 
 
 def test_build_then_extract(cfg):
@@ -86,27 +62,6 @@ def test_extract_without_download_is_skipped(cfg):
     c, _ = cfg
     pipeline.build_stage(c)
     assert not pipeline.extract_stage(replace(c, models=("not-downloaded",)))
-
-
-def test_analyse_and_plot_stages(cfg):
-    c, _ = cfg
-    c = replace(c, analysis=replace(c.analysis, n_jobs=1, null_permutations=1,
-                                    splits=("topic",)))
-    pipeline.build_stage(c)
-    pipeline.extract_stage(c)
-    assert pipeline.analyse_stage(c)
-    out = c.results_dir / "tiny"
-    for name in ("transfer", "ps", "variance", "directions", "h5", "dichotomy"):
-        assert (out / f"{name}.csv").stat().st_size > 0
-    assert (c.results_dir / "lexical.csv").exists()
-    stamp = (out / "analysis_stamp.json").read_text()
-    assert pipeline.analyse_stage(c)                      # up to date: skipped
-    assert (out / "analysis_stamp.json").read_text() == stamp
-    assert pipeline.plot_stage(c)
-    figs = sorted(p.name for p in (c.results_dir / "figures").glob("*.png"))
-    assert len(figs) == 12 and (c.results_dir / "summary.md").exists()
-    assert (c.results_dir / "h5_summary.csv").exists()
-    assert "Bernardi" in (c.results_dir / "summary.md").read_text()
 
 
 def test_stale_activations_replaced_when_prompts_change(cfg):

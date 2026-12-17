@@ -1,4 +1,4 @@
-# Pilot (spec §3): 30 topics x 24 cells = 720 main prompts, plus controls.
+# Pilot: 30 topics x 24 cells = 720 main prompts, plus controls.
 build:
   name: pilot
   n_topics: 30
@@ -41,7 +41,7 @@ analysis:
   splits: [topic, topic+template]
   n_jobs: -1               # all cores
 
-h5:                        # spec §9.7: does the decomposition predict the fix?
+h5:                        # exploratory k-shot recalibration analysis: does the decomposition predict the fix?
   ks: [5, 10, 20, 50]      # labelled examples from the new context
   repeats: 5
   layer_stride: 4

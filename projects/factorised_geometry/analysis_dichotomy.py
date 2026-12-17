@@ -56,10 +56,10 @@ import numpy as np
 import pandas as pd
 
 from interplib.geometry import class_conditions
-from interplib.transfer import auroc
+from interplib.transfer import auroc, balanced_accuracy
 from projects.factorised_geometry.analysis import (
     GROUP_COL,
-    group_folds,
+    fold_per_row,
     preprocess,
     rows_for,
 )
@@ -207,7 +207,7 @@ def dichotomy_layer(X: np.ndarray, cond: np.ndarray, fold: np.ndarray,
                 te = ((cond == a) | (cond == b)) & (fold == k)
                 s = X[te] @ w
                 yt = y[te]
-                ccgp.append(((s[yt == 1] > thr).mean() + (s[yt == 0] <= thr).mean()) / 2)
+                ccgp.append(balanced_accuracy(s[yt == 1], s[yt == 0], thr))
                 ccgp_auc.append(auroc(s[yt == 1], s[yt == 0]))
         sd, sd_auc = [], []
         for k in all_folds:
@@ -215,7 +215,7 @@ def dichotomy_layer(X: np.ndarray, cond: np.ndarray, fold: np.ndarray,
             te = fold == k
             s = X[te] @ w
             yt = y[te]
-            sd.append(((s[yt == 1] > thr).mean() + (s[yt == 0] <= thr).mean()) / 2)
+            sd.append(balanced_accuracy(s[yt == 1], s[yt == 0], thr))
             sd_auc.append(auroc(s[yt == 1], s[yt == 0]))
         out.append({"kind": d["kind"], "dichotomy": d["name"],
                     "ccgp": float(np.mean(ccgp)) if ccgp else np.nan,
@@ -230,8 +230,7 @@ def run_dichotomies(acts: np.ndarray, meta: dict, prompts: pd.DataFrame,
     from joblib import Parallel, delayed
 
     rows, cond = condition_ids(prompts)
-    fold_of = group_folds(prompts[GROUP_COL].to_numpy(), cfg.n_folds, cfg.seed)
-    fold = np.array([fold_of[g] for g in prompts[GROUP_COL].to_numpy()[rows]])
+    fold = fold_per_row(prompts[GROUP_COL].to_numpy(), cfg.n_folds, cfg.seed, rows)
     dich = make_dichotomies(cfg.n_random, cfg.seed, cfg.n_random_balanced)
     n_layers = acts.shape[1]
     layers = list(range(0, n_layers, cfg.layer_stride))
@@ -259,8 +258,7 @@ def run_all_dichotomies(acts: np.ndarray, meta: dict, prompts: pd.DataFrame, lay
     from joblib import Parallel, delayed
 
     rows, cond = condition_ids(prompts)
-    fold_of = group_folds(prompts[GROUP_COL].to_numpy(), cfg.n_folds, cfg.seed)
-    fold = np.array([fold_of[g] for g in prompts[GROUP_COL].to_numpy()[rows]])
+    fold = fold_per_row(prompts[GROUP_COL].to_numpy(), cfg.n_folds, cfg.seed, rows)
     dich = all_dichotomies()
     main = rows_for(prompts, None)
     chunks = [dich[i::16] for i in range(16)]

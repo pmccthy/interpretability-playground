@@ -10,7 +10,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from projects.factorised_geometry.pipeline import PROJ, analyse_stage, load_config
+from projects.factorised_geometry.exploratory.stages import analyse_stage
+from projects.factorised_geometry.pipeline import PROJ, load_config
 
 
 def main() -> None:

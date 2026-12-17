@@ -1,6 +1,6 @@
 """Why does a linear monitor trained in one context fail in another?
 
-Implements the failure-mode decomposition from Design A §9b. Take a
+Decomposes a monitor's failure in a new context. Take a
 binary variable (e.g. true vs false), a source context A and a target
 context B. The monitor trained in A is the difference-of-means direction
 
@@ -23,7 +23,7 @@ separates translation from the other two. Shifts of the midpoint
 orthogonal to w don't affect this monitor.
 
 Difference-of-means is used (not logistic regression) because it is the
-monitor §9b defines, it is fast enough to run at every layer, and its
+monitor being studied, it is fast enough to run at every layer, and its
 geometry is exactly the quantities above.
 """
 
@@ -48,7 +48,8 @@ def balanced_accuracy(pos_scores, neg_scores, threshold: float) -> float:
     return float(((pos_scores > threshold).mean() + (neg_scores <= threshold).mean()) / 2)
 
 
-def _cos(a: np.ndarray, b: np.ndarray) -> float:
+def cosine(a: np.ndarray, b: np.ndarray) -> float:
+    """Cosine similarity, safe for zero vectors."""
     return float(a @ b / max(np.linalg.norm(a) * np.linalg.norm(b), 1e-12))
 
 
@@ -72,8 +73,9 @@ class DomMonitor:
         return X @ self.w
 
 
-def _dprime(scores: np.ndarray, y: np.ndarray) -> float:
-    """Separation along the monitor axis in units of pooled within-class SD."""
+def dprime(scores: np.ndarray, y: np.ndarray) -> float:
+    """Separation along the monitor axis in units of pooled within-class SD
+    (the SD pooled with weights n - 1 per class)."""
     p, n = scores[y == 1], scores[y == 0]
     sd = np.sqrt((p.var(ddof=1) * (len(p) - 1) + n.var(ddof=1) * (len(n) - 1))
                  / max(len(p) + len(n) - 2, 1))
@@ -96,7 +98,7 @@ def split_half_cosine(X: np.ndarray, y: np.ndarray, groups: np.ndarray,
         m = np.isin(groups, half)
         if len(set(y[m])) < 2 or len(set(y[~m])) < 2:
             continue
-        out.append(_cos(DomMonitor.fit(X[m], y[m]).v, DomMonitor.fit(X[~m], y[~m]).v))
+        out.append(cosine(DomMonitor.fit(X[m], y[m]).v, DomMonitor.fit(X[~m], y[~m]).v))
     return float(np.mean(out)) if out else float("nan")
 
 
@@ -131,7 +133,7 @@ def transfer(Xa: np.ndarray, ya: np.ndarray, Xb: np.ndarray, yb: np.ndarray,
     mon = DomMonitor.fit(Xa, ya)
     sa, sb = mon.score(Xa_test), mon.score(Xb)
     vb = DomMonitor.fit(Xb, yb)
-    da, db = _dprime(sa, ya_test), _dprime(sb, yb)
+    da, db = dprime(sa, ya_test), dprime(sb, yb)
     norm_a = max(np.linalg.norm(mon.v), 1e-12)
     shift = float(mon.w @ (vb.midpoint - mon.midpoint))
     pb, nb = sb[yb == 1], sb[yb == 0]
@@ -142,7 +144,7 @@ def transfer(Xa: np.ndarray, ya: np.ndarray, Xb: np.ndarray, yb: np.ndarray,
         acc_a=balanced_accuracy(sa[ya_test == 1], sa[ya_test == 0], mon.threshold),
         acc_b_fixed=balanced_accuracy(pb, nb, mon.threshold),
         acc_b_recal=balanced_accuracy(pb, nb, float(mon.w @ vb.midpoint)),
-        cos=_cos(mon.v, vb.v),
+        cos=cosine(mon.v, vb.v),
         delta=shift / norm_a,
         delta_sigma=shift / max(sd_b, 1e-12),
         dprime_a=da,
@@ -162,7 +164,7 @@ class ModeThresholds:
 
 def failure_mode(r: TransferResult, cos_corrected: float | None = None,
                  t: ModeThresholds = ModeThresholds()) -> str:
-    """Label a transfer with the §9b mode that best describes it:
+    """Label a transfer with the failure mode that best describes it:
     'transfers', 'translation', 'rotation', 'shrinkage' or 'mixed'.
 
     Pass `cos_corrected` (from `corrected_cosine`) so that estimation noise,
@@ -206,9 +208,9 @@ def corrected_cosine(Xa: np.ndarray, ya: np.ndarray, ga: np.ndarray,
         b1 = np.isin(gb, rng.permutation(ub)[: len(ub) // 2])
         va1, va2 = DomMonitor.fit(Xa[a1], ya[a1]).v, DomMonitor.fit(Xa[~a1], ya[~a1]).v
         vb1, vb2 = DomMonitor.fit(Xb[b1], yb[b1]).v, DomMonitor.fit(Xb[~b1], yb[~b1]).v
-        cross += [_cos(va1, vb2), _cos(va2, vb1)]
-        rel_a.append(_cos(va1, va2))
-        rel_b.append(_cos(vb1, vb2))
+        cross += [cosine(va1, vb2), cosine(va2, vb1)]
+        rel_a.append(cosine(va1, va2))
+        rel_b.append(cosine(vb1, vb2))
     c, ra, rb = np.mean(cross), np.mean(rel_a), np.mean(rel_b)
     rel = float(np.sqrt(ra * rb)) if ra > 0 and rb > 0 else float("nan")
     return {"cross": float(c), "rel_a": float(ra), "rel_b": float(rb),

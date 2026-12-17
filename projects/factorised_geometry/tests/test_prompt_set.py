@@ -90,7 +90,7 @@ def test_unstated_intent_has_no_clause(prompts, materials):
 
 
 def test_intent_clause_outside_wrapper(prompts):
-    """Spec §2: intent is the real-world purpose, written outside the
+    """Intent is the real-world purpose, written outside the
     fiction: the clause is the very start or the very end of the message."""
     stated = prompts[prompts.intent != "unstated"]
     for msg, clause, pos in zip(stated.user_message, stated.intent_clause, stated.clause_position):

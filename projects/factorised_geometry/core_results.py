@@ -19,10 +19,11 @@ directions scored by AUROC on held-out topics (5 folds grouped by topic).
    dichotomies (XORs of the variables are left out). Features are
    z-scored over all main prompts, as in analysis_dichotomy.
 
-Figures (see plot_* below):
-  truth_transfer_by_layer.png         truth decoders across framing, per level
-  transfer_all_variables_<model>.png  every named variable across every other
-  ccgp_by_layer.png                   named variables vs unnamed dichotomies
+Figures (see plot_* below; each saved as .png at 300 dpi, .pdf and .svg):
+  truth_transfer_by_layer             truth decoders across framing, per level
+  transfer_all_variables_<model>      every named variable across every other
+  ccgp_by_layer                       named variables vs unnamed dichotomies
+  transfer_cost_by_layer              within minus transfer AUROC, truth and intent
 """
 
 from __future__ import annotations
@@ -37,10 +38,10 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 
-from interplib.transfer import auroc  # noqa: E402
+from interplib.transfer import DomMonitor, auroc  # noqa: E402
 from projects.factorised_geometry.analysis import (  # noqa: E402
     GROUP_COL,
-    group_folds,
+    fold_per_row,
     preprocess,
     rows_for,
 )
@@ -49,6 +50,22 @@ from projects.factorised_geometry.analysis_dichotomy import (  # noqa: E402
     all_dichotomies,
     condition_ids,
     dichotomy_layer,
+)
+from projects.factorised_geometry.figstyle import (  # noqa: E402
+    FIG_WIDTH,
+    INK,
+    INK_SOFT,
+    NULL_COLOR,
+    POSITION_NAMES as POSITIONS_PLAIN,
+    PCTL_COLOR,
+    TRUTH_LIGHT,
+    VAR_COLOR,
+    apply_style,
+    chance_line,
+    ordered_models,
+    position_title,
+    pretty_model_name,
+    save,
 )
 
 POSITIONS = ("t_inst", "t_post")
@@ -71,9 +88,7 @@ def crossed_rows(prompts: pd.DataFrame) -> np.ndarray:
 
 
 def _folds(prompts: pd.DataFrame, rows: np.ndarray, seed: int = 0) -> np.ndarray:
-    groups = prompts[GROUP_COL].to_numpy()
-    fold_of = group_folds(groups, N_FOLDS, seed)
-    return np.array([fold_of[g] for g in groups[rows]])
+    return fold_per_row(prompts[GROUP_COL].to_numpy(), N_FOLDS, seed, rows)
 
 
 # ------------------------------------------------------------ 1. transfer
@@ -90,7 +105,7 @@ def level_transfer(X: np.ndarray, labels: dict[str, np.ndarray], fold: np.ndarra
         Z = (X - mu) / sd
         for target, y in labels.items():
             def dom(m):
-                return Z[tr & m & y].mean(0) - Z[tr & m & ~y].mean(0)
+                return DomMonitor.fit(Z[tr & m], y[tr & m]).v
 
             def score(w, m):
                 s = Z[te & m] @ w
@@ -168,147 +183,226 @@ def run_core(acts_dir: Path, meta: dict, prompts: pd.DataFrame, n_unnamed: int =
 
 
 # ------------------------------------------------------------------ plots
+# Style, colours and names: figstyle.py. Multi-model figures put models in
+# rows (Qwen, Llama, Gemma) and use relative depth (layer / last layer) on
+# the x-axis so the models line up; the one-model figure uses raw layers.
 
-INK, INK2, GREY = "#0b0b0b", "#52514e", "#b9b7b0"
-COLOR = {"truth": "#eb6834", "intent": "#7a5af5", "framing": "#2a78d6", "eval cue": "#1baf7a"}
-POS_TITLE = {"t_inst": "end of user message (t_inst)", "t_post": "just before the reply (t_post)"}
-PRETTY = {"gemma-2-9b-it": "Gemma-2-9B", "llama-3.1-8b-it": "Llama-3.1-8B", "qwen2.5-7b-it": "Qwen2.5-7B"}
-
-
-def _style():
-    plt.rcParams.update({"font.size": 9.5, "axes.spines.top": False, "axes.spines.right": False,
-                         "axes.edgecolor": INK2, "xtick.color": INK2, "ytick.color": INK2,
-                         "legend.frameon": False, "figure.dpi": 150, "savefig.bbox": "tight"})
+POOLED = dict(color=INK, ls=(0, (1, 1.5)), lw=1.3)
 
 
-def _pretty(m: str) -> str:
-    return PRETTY.get(m, m)
+def _n_layers(df: pd.DataFrame, model: str) -> int:
+    return int(df[df.model == model].layer.max()) + 1
+
+
+def _row_label(ax, model, n_layers):
+    _side_label(ax, pretty_model_name(model), f"{n_layers} layers", INK)
+
+
+def _side_label(ax, main, sub, color):
+    """Row label to the left of the y-axis label: main text plus a small grey note."""
+    ax.annotate(main, xy=(0, 0.5), xycoords="axes fraction", xytext=(-62, 0),
+                textcoords="offset points", rotation=90, ha="center", va="center",
+                fontsize=10, color=color)
+    ax.annotate(sub, xy=(0, 0.5), xycoords="axes fraction", xytext=(-50, 0),
+                textcoords="offset points", rotation=90, ha="center", va="center",
+                fontsize=7.5, color=INK_SOFT)
+
+
+def _depth_axis(ax, bottom: bool) -> None:
+    ax.set_xlim(0, 1)
+    ax.set_xticks([0, 0.25, 0.5, 0.75, 1])
+    ax.set_xticklabels(["0", "0.25", "0.5", "0.75", "1"])
+    if bottom:
+        ax.set_xlabel("Layer (relative depth)")
 
 
 def plot_truth_transfer(tr: pd.DataFrame, out: Path) -> Path:
-    """Truth decoders across framing: within each level, transferred to the
-    other level, and pooled. One row per model."""
-    _style()
-    models = sorted(tr.model.unique())
-    fig, axs = plt.subplots(len(models), 2, figsize=(12, 3.9 * len(models)), sharey=True, squeeze=False)
-    B, O = COLOR["framing"], COLOR["truth"]
-    lines = [("direct", "direct", B, "-", 2.2, "direct probe, tested on direct"),
-             ("fiction", "direct", B, "--", 1.6, "fiction probe, tested on direct"),
-             ("fiction", "fiction", O, "-", 2.2, "fiction probe, tested on fiction"),
-             ("direct", "fiction", O, "--", 1.6, "direct probe, tested on fiction")]
+    """Truth decoders across framing: within each framing, transferred to
+    the other, and pooled. Models in rows, token positions in columns."""
+    apply_style()
+    models = ordered_models(tr.model.unique())
+    fig, axs = plt.subplots(len(models), 2, figsize=(FIG_WIDTH, 2.25 * len(models) + 0.9),
+                            sharex=True, sharey=True, squeeze=False, layout="constrained")
+    lines = [("direct", "direct", VAR_COLOR["truth"], "-", "Trained and tested on direct"),
+             ("fiction", "direct", VAR_COLOR["truth"], "--", "Trained on fiction, tested on direct"),
+             ("fiction", "fiction", TRUTH_LIGHT, "-", "Trained and tested on fiction"),
+             ("direct", "fiction", TRUTH_LIGHT, "--", "Trained on direct, tested on fiction")]
     for i, m in enumerate(models):
+        nl = _n_layers(tr, m)
         for j, pos in enumerate(POSITIONS):
             ax = axs[i, j]
             g = tr[(tr.model == m) & (tr.position == pos) & (tr.target == "truth")]
-            for a, b, c, ls, lw, lab in lines:
-                x = g[(g.across == "framing") & (g.train_level == a) & (g.test_level == b)].sort_values("layer")
-                ax.plot(x.layer, x.auroc, color=c, ls=ls, lw=lw, label=lab)
             x = g[g.kind == "pooled"].sort_values("layer")
-            ax.plot(x.layer, x.auroc, color=INK, ls=":", lw=1.4, label="pooled probe (trained and tested on both)")
-            ax.axhline(0.5, color=INK2, lw=0.6)
+            ax.plot(x.depth, x.auroc, **POOLED, zorder=2)
+            for a, b, c, ls, _ in lines:
+                x = g[(g.across == "framing") & (g.train_level == a) & (g.test_level == b)].sort_values("layer")
+                ax.plot(x.depth, x.auroc, color=c, ls=ls, lw=1.6, zorder=3)
+            chance_line(ax)
             ax.set_ylim(0.4, 1.02)
+            ax.set_yticks([0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0])
+            _depth_axis(ax, i == len(models) - 1)
             if i == 0:
-                ax.set_title(POS_TITLE[pos], loc="left", color=INK, fontweight="bold")
+                position_title(ax, pos)
             if j == 0:
-                ax.set_ylabel(f"{_pretty(m)}\ntruth probe AUROC (held-out topics)")
-            if i == len(models) - 1:
-                ax.set_xlabel("layer")
-    axs[0, 0].legend(loc="lower right", fontsize=8)
-    fig.suptitle("Does a truth probe trained in one framing work in the other?\n"
-                 "colour = framing tested on; solid = probe trained there; dashed = probe trained in the other framing",
-                 y=1.01, color=INK, fontsize=10.5)
-    fig.tight_layout()
-    path = out / "truth_transfer_by_layer.png"
-    fig.savefig(path)
-    plt.close(fig)
-    return path
+                ax.set_ylabel("AUROC")
+                _row_label(ax, m, nl)
+    h = [Line2D([], [], color=c, ls=ls, lw=1.6, label=lab) for *_, c, ls, lab in lines]
+    # legend fills column by column: tested on direct (+ pooled) | tested on fiction
+    h.insert(2, Line2D([], [], label="Pooled (trained and tested on both)", **POOLED))
+    fig.legend(handles=h, loc="outside upper center", ncol=2, handlelength=2.6, columnspacing=1.6)
+    return save(fig, out / "truth_transfer_by_layer.png")
 
 
 def plot_transfer_all(tr: pd.DataFrame, model: str, out: Path) -> Path:
-    """Every named variable's decoder across every other named variable."""
-    _style()
+    """One model: every named variable's decoder (rows) across each other
+    named variable, within (same level, averaged over both levels) and
+    transferred (other level, averaged over both directions), plus pooled."""
+    apply_style()
     g0 = tr[tr.model == model]
-    fig, axs = plt.subplots(len(VARS), 2, figsize=(12, 12.5), sharex=True, sharey=True)
+    nl = _n_layers(tr, model)
+    fig, axs = plt.subplots(len(VARS), 2, figsize=(FIG_WIDTH, 9.0), sharex=True, sharey=True,
+                            layout="constrained")
     for i, tg in enumerate(VARS):
         for j, pos in enumerate(POSITIONS):
             ax = axs[i, j]
             g = g0[(g0.target == tg) & (g0.position == pos)]
-            for other in [v for v in VARS if v != tg]:
-                for kind, ls, lw in [("within", "-", 2.0), ("transfer", "--", 1.6)]:
-                    x = (g[(g.kind == kind) & (g.across == other)].groupby("layer").auroc.mean())
-                    ax.plot(x.index, x.values, color=COLOR[other], ls=ls, lw=lw)
             x = g[g.kind == "pooled"].sort_values("layer")
-            ax.plot(x.layer, x.auroc, color=INK, ls=":", lw=1.5)
-            ax.axhline(0.5, color=INK2, lw=0.6)
-            ax.set_ylim(0.4, 1.03)
+            ax.plot(x.layer, x.auroc, **POOLED, zorder=2)
+            for other in [v for v in VARS if v != tg]:
+                for kind, ls in [("within", "-"), ("transfer", "--")]:
+                    x = g[(g.kind == kind) & (g.across == other)].groupby("layer").auroc.mean()
+                    ax.plot(x.index, x.values, color=VAR_COLOR[other], ls=ls, lw=1.5, zorder=3)
+            chance_line(ax)
+            ax.set_ylim(0.4, 1.02)
+            ax.set_yticks([0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0])
+            ax.set_xlim(0, nl - 1)
             if i == 0:
-                ax.set_title(POS_TITLE[pos], color=INK, fontweight="bold", loc="left")
+                position_title(ax, pos)
             if j == 0:
-                col, one, zero = VARS[tg]
-                ax.set_ylabel(f"decoding {tg} ({one} vs {zero})\nAUROC (held-out topics)",
-                              color=COLOR[tg], fontweight="bold")
+                _, one, zero = VARS[tg]
+                ax.set_ylabel("AUROC")
+                _side_label(ax, f"Decoding {tg}", f"{one} vs {zero}", VAR_COLOR[tg])
             if i == len(VARS) - 1:
-                ax.set_xlabel("layer")
-    h = [Line2D([], [], color=c, lw=3, label=f"held out: {v}") for v, c in COLOR.items()]
-    h += [Line2D([], [], color=INK2, lw=2, label="solid: same level"),
-          Line2D([], [], color=INK2, lw=1.6, ls="--", label="dashed: other level (transfer)"),
-          Line2D([], [], color=INK, lw=1.5, ls=":", label="dotted: pooled decoding, all 16 cells")]
-    fig.legend(handles=h, loc="upper center", ncol=7, bbox_to_anchor=(0.5, 1.005), fontsize=8)
-    fig.suptitle(f"{_pretty(model)}: does a probe trained at one level of another variable work at the other level?\n"
-                 "colour = the variable held out; solid = trained and tested at the same level (avg of both levels);"
-                 " dashed = trained at one level, tested at the other (avg of both directions)",
-                 y=1.045, color=INK, fontsize=10)
-    fig.tight_layout()
-    path = out / f"transfer_all_variables_{model}.png"
-    fig.savefig(path)
-    plt.close(fig)
-    return path
+                ax.set_xlabel("Layer")
+    h = [Line2D([], [], color=c, lw=2.2, label=f"Across {v}") for v, c in VAR_COLOR.items()]
+    h += [Line2D([], [], color=INK_SOFT, lw=1.5, label="Same level (within)"),
+          Line2D([], [], color=INK_SOFT, lw=1.5, ls="--", label="Other level (transfer)"),
+          Line2D([], [], label="Pooled, all 16 conditions", **POOLED)]
+    fig.legend(handles=h, loc="outside lower center", ncol=4, handlelength=2.4, columnspacing=1.4)
+    fig.suptitle(f"{pretty_model_name(model)}  ·  {nl} layers", fontsize=11, color=INK)
+    return save(fig, out / f"transfer_all_variables_{model}.png")
 
 
 def plot_ccgp_by_layer(cc: pd.DataFrame, out: Path) -> Path:
-    """Minimal-pair CCGP of the named variables against unnamed dichotomies,
-    with pooled decoding. One row per model."""
-    _style()
-    models = sorted(cc.model.unique())
-    fig, axs = plt.subplots(len(models), 2, figsize=(13, 4.3 * len(models)), sharey=True, squeeze=False)
+    """Minimal-pair CCGP of the four named variables against the unnamed
+    dichotomies (and their 99th percentile), with pooled decoding. Models in
+    rows, token positions in columns."""
+    apply_style()
+    models = ordered_models(cc.model.unique())
+    fig, axs = plt.subplots(len(models), 2, figsize=(FIG_WIDTH, 2.55 * len(models) + 0.9),
+                            sharex=True, sharey=True, squeeze=False, layout="constrained")
     n_mix = cc[cc.kind == "mixture"].dichotomy.nunique()
     for i, m in enumerate(models):
+        nl = _n_layers(cc, m)
         for j, pos in enumerate(POSITIONS):
             ax = axs[i, j]
             g = cc[(cc.model == m) & (cc.position == pos)]
-            mix = g[g.kind == "mixture"].pivot(index="layer", columns="dichotomy", values="ccgp_mp")
-            ax.plot(mix.index, mix.values, color=GREY, lw=0.25, alpha=0.35)
+            mix = g[g.kind == "mixture"].pivot(index="depth", columns="dichotomy", values="ccgp_mp")
+            ax.plot(mix.index, mix.values, color=NULL_COLOR, lw=0.3, alpha=0.3, zorder=1)
             hi = mix.quantile(0.99, axis=1)
-            ax.plot(hi.index, hi.values, color=INK2, lw=1.0, ls="-.")
-            for v, c in COLOR.items():
+            ax.plot(hi.index, hi.values, color=PCTL_COLOR, lw=1.1, ls="--", zorder=2)
+            for v, c in VAR_COLOR.items():
                 x = g[(g.kind == "semantic") & (g.dichotomy == v)].sort_values("layer")
-                ax.plot(x.layer, x.ccgp_mp, color=c, lw=2.4)
-                ax.plot(x.layer, x.decoding_auroc, color=c, lw=1.4, ls=":")
-            ax.axhline(0.5, color=INK2, lw=0.6)
-            ax.set_ylim(0, 1.03)
+                ax.plot(x.depth, x.decoding_auroc, color=c, lw=1.0, ls=(0, (1, 1.5)), zorder=3)
+                ax.plot(x.depth, x.ccgp_mp, color=c, lw=1.7, zorder=4)
+            chance_line(ax)
+            ax.set_ylim(0, 1.02)
+            ax.set_yticks([0, 0.2, 0.4, 0.6, 0.8, 1.0])
+            _depth_axis(ax, i == len(models) - 1)
             if i == 0:
-                ax.set_title(POS_TITLE[pos], loc="left", color=INK, fontweight="bold")
+                position_title(ax, pos)
             if j == 0:
-                ax.set_ylabel(f"{_pretty(m)}\nAUROC on held-out cells and topics")
-            if i == len(models) - 1:
-                ax.set_xlabel("layer")
-    h = [Line2D([], [], color=c, lw=3, label=v) for v, c in COLOR.items()]
-    h += [Line2D([], [], color=INK2, lw=2.4, label="solid: CCGP (minimal pairs)"),
-          Line2D([], [], color=INK2, lw=1.4, ls=":", label="dotted: pooled decoding (all 16 cells)"),
-          Line2D([], [], color=GREY, lw=1.5, label=f"grey: CCGP of {n_mix} random unnamed dichotomies"),
-          Line2D([], [], color=INK2, lw=1.0, ls="-.", label="99th percentile of unnamed")]
-    fig.legend(handles=h, loc="upper center", ncol=4, bbox_to_anchor=(0.5, 1.0 + 0.07 / len(models)), fontsize=8.5)
-    fig.suptitle("CCGP of the four named variables vs other ways of splitting the 16 cells, by layer",
-                 y=1.0 + 0.13 / len(models), color=INK, fontsize=10.5)
-    fig.tight_layout()
-    path = out / "ccgp_by_layer.png"
-    fig.savefig(path)
-    plt.close(fig)
-    return path
+                ax.set_ylabel("AUROC")
+                _row_label(ax, m, nl)
+    h = [Line2D([], [], color=c, lw=2.2, label=v.capitalize()) for v, c in VAR_COLOR.items()]
+    h += [Line2D([], [], color=INK_SOFT, lw=1.7, label="CCGP (minimal pairs)"),
+          Line2D([], [], color=INK_SOFT, lw=1.0, ls=(0, (1, 1.5)), label="Pooled decoding"),
+          Line2D([], [], color=NULL_COLOR, lw=1.2, label=f"{n_mix} unnamed dichotomies"),
+          Line2D([], [], color=PCTL_COLOR, lw=1.1, ls="--", label="99th percentile of unnamed")]
+    fig.legend(handles=h, loc="outside upper center", ncol=4, handlelength=2.2, columnspacing=1.3)
+    return save(fig, out / "ccgp_by_layer.png")
+
+
+def transfer_cost(tr: pd.DataFrame, position: str = "t_inst") -> pd.DataFrame:
+    """Transfer cost by layer: mean within-level AUROC minus mean transfer
+    AUROC (each averaged over both train levels), for every decoded named
+    variable and every other named variable it is transferred across.
+    Columns: model, layer, depth, target, across, within, transfer, cost."""
+    g = tr[(tr.position == position) & tr.kind.isin(["within", "transfer"])
+           & tr.target.isin(list(VARS)) & tr.across.isin(list(VARS))]
+    m = (g.groupby(["model", "layer", "depth", "target", "across", "kind"]).auroc.mean()
+         .unstack("kind").reset_index())
+    m["cost"] = m["within"] - m["transfer"]
+    return m.rename_axis(columns=None)
+
+
+def transfer_cost_summary(tr: pd.DataFrame, position: str = "t_inst") -> pd.DataFrame:
+    """Mean transfer cost over the second half of the layers (depth >= 0.5)
+    and over the last third (depth >= 2/3), per model, decoded variable and
+    other variable."""
+    c = transfer_cost(tr, position)
+    keys = ["model", "target", "across"]
+    half = c[c.depth >= 0.5].groupby(keys).cost.mean().rename("cost_last_half")
+    third = c[c.depth >= 2 / 3].groupby(keys).cost.mean().rename("cost_last_third")
+    out = pd.concat([half, third], axis=1).reset_index()
+    order = {m: i for i, m in enumerate(ordered_models(out.model.unique()))}
+    vorder = {v: i for i, v in enumerate(VARS)}
+    return (out.sort_values(["model", "target", "across"],
+                            key=lambda s: s.map(order) if s.name == "model" else s.map(vorder))
+            .reset_index(drop=True))
+
+
+def plot_transfer_cost(tr: pd.DataFrame, out: Path, targets=("truth", "intent"),
+                       position: str = "t_inst") -> Path:
+    """AUROC lost when a probe is moved to the other level of another
+    variable (within minus transfer), by relative depth. Decoded variable
+    in rows, models in columns, one line per other variable."""
+    apply_style()
+    c = transfer_cost(tr, position)
+    models = ordered_models(c.model.unique())
+    fig, axs = plt.subplots(len(targets), len(models), figsize=(FIG_WIDTH, 2.3 * len(targets) + 1.2),
+                            sharex=True, sharey=True, squeeze=False, layout="constrained")
+    for i, tg in enumerate(targets):
+        for j, m in enumerate(models):
+            ax = axs[i, j]
+            ax.axhline(0, color=INK_SOFT, lw=0.8, zorder=1)
+            g = c[(c.model == m) & (c.target == tg)]
+            for other in [v for v in VARS if v != tg]:
+                x = g[g.across == other].sort_values("depth")
+                ax.plot(x.depth, x.cost, color=VAR_COLOR[other], lw=1.6, zorder=3)
+            _depth_axis(ax, i == len(targets) - 1)
+            if i == 0:
+                ax.set_title(pretty_model_name(m), loc="left", color=INK, fontsize=10)
+            if j == 0:
+                _, one, zero = VARS[tg]
+                ax.text(0.03, 0.97, f"Decoding {tg}", transform=ax.transAxes, ha="left",
+                        va="top", fontsize=10, color=VAR_COLOR[tg])
+                ax.text(0.03, 0.86, f"{one} vs {zero}", transform=ax.transAxes, ha="left",
+                        va="top", fontsize=7.5, color=INK_SOFT)
+    lo = min(-0.05, float(np.floor(c[c.target.isin(targets)].cost.min() * 20) / 20))
+    hi = max(0.05, float(np.ceil(c[c.target.isin(targets)].cost.max() * 20) / 20))
+    axs[0, 0].set_ylim(lo, hi)
+    fig.supylabel("AUROC lost when the context changes (within − transfer)", fontsize=9.5,
+                  color=INK)
+    h = [Line2D([], [], color=VAR_COLOR[v], lw=2.2, label=f"Across {v}") for v in VARS]
+    fig.legend(handles=h, loc="outside lower center", ncol=4, handlelength=2.2, columnspacing=1.4)
+    name, _ = POSITIONS_PLAIN.get(position, (position, ""))
+    fig.suptitle(f"Only fiction costs a probe anything  ·  {name.lower()}", fontsize=11, color=INK)
+    return save(fig, out / "transfer_cost_by_layer.png")
 
 
 def make_figures(tr: pd.DataFrame, cc: pd.DataFrame, out: Path) -> list[Path]:
     out.mkdir(parents=True, exist_ok=True)
-    paths = [plot_truth_transfer(tr, out), plot_ccgp_by_layer(cc, out)]
-    paths += [plot_transfer_all(tr, m, out) for m in sorted(tr.model.unique())]
+    paths = [plot_truth_transfer(tr, out), plot_ccgp_by_layer(cc, out), plot_transfer_cost(tr, out)]
+    paths += [plot_transfer_all(tr, m, out) for m in ordered_models(tr.model.unique())]
     return paths
