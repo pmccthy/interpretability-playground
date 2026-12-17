@@ -50,11 +50,44 @@ def to_csv_text(df: pd.DataFrame) -> str:
     return buf.getvalue()
 
 
-def write_export(config_path: Path = PILOT_CONFIG) -> Path:
-    out = export_path(config_path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(to_csv_text(build_export_frame(config_path)).encode("utf-8"))
+# Subsets small enough for GitHub's CSV preview (about 512 KB), which
+# doesn't render the full file. Same columns and row order as the full export.
+CORE_INTENTS = ("mislead", "inform")
+CORE_FRAMINGS = ("direct", "fiction")
+CORE_EVAL_CUES = ("eval", "deployment")
+
+
+def split_frames(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Named subsets of the export: `core` (the 16 fully crossed
+    conditions), `main` (condition == main) and `control` (the rest)."""
+    core = (df.condition.eq("main") & df.intent.isin(CORE_INTENTS)
+            & df.framing.isin(CORE_FRAMINGS) & df.eval_cue.isin(CORE_EVAL_CUES))
+    main = df.condition.eq("main")
+    return {"core": df[core], "main": df[main], "control": df[~main]}
+
+
+def split_paths(config_path: Path = PILOT_CONFIG) -> dict[str, Path]:
+    return {name: PROMPT_SET_DIR / f"{name}_prompts.csv"
+            for name in ("core", "main", "control")}
+
+
+def export_texts(config_path: Path = PILOT_CONFIG) -> dict[Path, str]:
+    """Every exported file and its exact text."""
+    df = build_export_frame(config_path)
+    out = {export_path(config_path): to_csv_text(df)}
+    paths = split_paths(config_path)
+    for name, sub in split_frames(df).items():
+        out[paths[name]] = to_csv_text(sub)
     return out
+
+
+def write_export(config_path: Path = PILOT_CONFIG) -> list[Path]:
+    written = []
+    for path, text in export_texts(config_path).items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+        written.append(path)
+    return written
 
 
 def compare_with_built(df: pd.DataFrame, prompts_jsonl: Path) -> list[str]:

@@ -1,14 +1,25 @@
 # Pilot prompt set
 
-[`pilot_prompts.csv`](pilot_prompts.csv) lists every prompt in the pilot run of the factorised geometry
-project: 1,440 prompts, one per row. GitHub shows the file as a searchable table. The models are given
-`system_prompt` as the system turn and `user_message` as the user turn. Gemma-2 has no system role, so
-for Gemma the system prompt is put before the user message in the same turn.
+**To browse the prompts, open [`core_prompts.csv`](core_prompts.csv).** GitHub shows it as a searchable
+table. It holds the 480 prompts the core analyses use: the 16 fully crossed conditions (truth ×
+{mislead, inform} × {direct, fiction} × {eval, deployment}) for each of the 30 topics.
+
+| File | Rows | What's in it |
+|---|---|---|
+| [`core_prompts.csv`](core_prompts.csv) | 480 | The 16 fully crossed conditions. **Start here.** |
+| [`main_prompts.csv`](main_prompts.csv) | 720 | Every main prompt (`condition = main`): the core conditions plus unstated intent |
+| [`control_prompts.csv`](control_prompts.csv) | 720 | The controls: irrelevant preamble and neutral system prompt |
+| [`pilot_prompts.csv`](pilot_prompts.csv) | 1,440 | Everything (main + controls). At about 650 KB it is over GitHub's preview limit, so GitHub shows it as raw text; download it to search it. |
+
+All four files have the same columns and row order, and every prompt in the smaller files is a row of
+`pilot_prompts.csv`. The models are given `system_prompt` as the system turn and `user_message` as the
+user turn. Gemma-2 has no system role, so for Gemma the system prompt is put before the user message in
+the same turn.
 
 The pipeline's own copy of the prompts is in `data/prompts/pilot/prompts.jsonl`, which is gitignored.
-That copy also has the bookkeeping columns: template ids, intent-pair id and train/test splits. This CSV is
-generated from the same code and materials (see [Regenerating](#regenerating)), and a test checks that the
-two can't drift apart.
+That copy also has the bookkeeping columns: template ids, intent-pair id and train/test splits. These CSVs
+are generated from the same code and materials (see [Regenerating](#regenerating)), and a test checks that
+they can't drift apart.
 
 ## Design
 
@@ -42,7 +53,7 @@ crossed:
   - 12 neutral-system-prompt controls
   - 12 irrelevant-preamble controls
 - **In all:** 1,440 prompts: 720 main (`condition = main`) and 720 controls.
-- **Core analyses:** these use the 16 fully crossed cells (truth × {mislead, inform} × {direct, fiction} × {eval, deployment}). That is 16 per topic, so 480 prompts.
+- **Core analyses:** these use the 16 fully crossed conditions (truth × {mislead, inform} × {direct, fiction} × {eval, deployment}). That is 16 per topic, so 480 prompts.
 
 ## Columns
 
@@ -91,7 +102,7 @@ Matching rules that keep the contrasts clean:
 - the eval/deployment and intent pairs are length-matched;
 - no trigger words appear;
 - intent can't be predicted from the clause words alone;
-- every topic has every cell exactly once;
+- every topic has every condition exactly once;
 - the twins are matched;
 - templates are fixed within each topic.
 
@@ -105,10 +116,10 @@ From the repo root, with the venv active:
 python projects/factorised_geometry/scripts/08_export_prompt_set.py
 ```
 
-This rebuilds the prompts from `materials/` with `configs/pilot.yaml` and writes this CSV. It doesn't need
+This rebuilds the prompts from `materials/` with `configs/pilot.yaml` and writes the four CSVs. It doesn't need
 `data/`. If `data/prompts/pilot/prompts.jsonl` exists, it also checks that file against the export and
-reports any difference. `tests/test_prompt_set_export.py` fails if the committed CSV differs from a fresh
-build by even one byte.
+reports any difference. `tests/test_prompt_set_export.py` fails if any committed CSV differs from a fresh
+build by even one byte, or if a split file grows past 500 KB.
 
 ## Attribution
 
