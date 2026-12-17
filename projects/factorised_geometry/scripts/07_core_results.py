@@ -11,6 +11,7 @@ Writes to results/<config>/core_results/:
   <model>/transfer.csv, <model>/ccgp.csv     the numbers
   figures/truth_transfer_by_layer.png        all models
   figures/ccgp_by_layer.png                  all models
+  figures/transfer_cost_by_layer.png         all models (truth and intent, t_inst)
   figures/transfer_all_variables_<model>.png one per model
 
 Nothing is re-extracted. A model whose CSVs already exist is skipped

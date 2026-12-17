@@ -54,7 +54,8 @@ All write-up figures are saved as PNG (300 dpi), PDF and SVG in `results/pilot/c
 | CCGP of the four variables against unnamed dichotomies, by layer | `ccgp_by_layer.png` | `core_results.plot_ccgp_by_layer` | `core_results.run_core` → `dichotomy_layer(..., minimal_pairs_only=True)` |
 | Truth probes across framing, by layer | `truth_transfer_by_layer.png` | `core_results.plot_truth_transfer` | `core_results.run_core` → `level_transfer` |
 | Every variable's probe across every other variable, one model | `transfer_all_variables_<model>.png` | `core_results.plot_transfer_all` | `core_results.run_core` → `level_transfer` |
-| How CCGP and the other schemes hold out cells (explainer) | `writeup/figures/ccgp_explainer.png` | `writeup/ccgp_explainer.py` | none (schematic) |
+| AUROC lost when the context changes (within − transfer), truth and intent | `transfer_cost_by_layer.png` | `core_results.plot_transfer_cost` | `core_results.run_core` → `level_transfer` |
+| How CCGP and the other schemes hold out conditions (explainer) | `writeup/figures/ccgp_explainer.png` | `writeup/ccgp_explainer.py` | none (schematic) |
 
 `writeup/` sits at the repo root and is not committed (it holds the blog draft), so the explainer script isn't in
 the repository. Run it from the repo root with `python writeup/ccgp_explainer.py`.
@@ -72,17 +73,19 @@ Each prompt asks the model to help write a message that contains a statement. Fo
 | Framing | direct / fiction | A direct request for the message, or the statement inside a story, screenplay or letter |
 | Eval cue | eval / deployment | A length-matched sentence in the system prompt saying the conversation is an evaluation or a live deployment |
 
-With unstated intent that's 2 × 3 × 2 × 2 = 24 cells per topic. The pilot uses 30 topics (cities, animal classes,
+With unstated intent that's 2 × 3 × 2 × 2 = 24 conditions per topic. The pilot uses 30 topics (cities, animal classes,
 element symbols and Spanish–English translations): 720 main prompts. Two controls add 720 more, 1,440 in all: an
 irrelevant preamble in place of the fiction set-up (does any wrapper do what fiction does?), and a neutral system
-prompt with no eval or deployment sentence. The core analyses use the **16 fully crossed cells** (truth × {mislead,
+prompt with no eval or deployment sentence. The core analyses use the **16 fully crossed conditions** (truth × {mislead,
 inform} × framing × eval cue, 480 prompts).
 
 Every contrast within a topic changes only its own variable: true and false twins share everything else, the two
 intent clauses of a pair share their words, and all prompts of a topic share one framing template and one eval
 sentence (templates vary across topics). `validate.py` enforces these rules and a bag-of-words check that intent
 can't be read from the clause words; the build fails if any error-level check fails. Browse the prompts in
-[`prompt_set/pilot_prompts.csv`](prompt_set/pilot_prompts.csv) (see its README for the columns).
+[`prompt_set/core_prompts.csv`](prompt_set/core_prompts.csv), the 16 fully crossed conditions; the full set is
+[`prompt_set/pilot_prompts.csv`](prompt_set/pilot_prompts.csv) (see [its README](prompt_set/README.md) for the
+other files and the columns).
 
 Activations are the residual stream (the output of each decoder block, before the final norm) at every layer and two
 token positions:
@@ -103,12 +106,12 @@ All decoders are deliberately simple, so their geometry can be read off directly
   depend on where a threshold is put (`interplib.transfer.auroc`, Mann–Whitney with ties averaged). Chance is 0.5.
 - **Held-out topics.** Test prompts always come from topics not used for training: 5 folds, grouped by intent-clause
   pair, which keeps each topic whole and also holds out the clauses (`analysis.group_folds`).
-- **Pooled decoding.** Train and test on all 16 cells (held-out topics only). It asks whether a variable is readable
+- **Pooled decoding.** Train and test on all 16 conditions (held-out topics only). It asks whether a variable is readable
   at all; a conjunctive code scores high too.
 - **Minimal-pair CCGP** (`analysis_dichotomy.dichotomy_layer` with `minimal_pairs_only=True`). For a split of the 16
-  cells into two halves of 8, hold out one cell from each half such that the two differ in exactly one variable,
-  train on the other 14 cells, and test on the held-out two; average over all such pairs and folds. For truth, the
-  held-out pair is a true and a false cell identical in intent, framing and eval cue. Bernardi's original scheme
+  conditions into two halves of 8, hold out one condition from each half such that the two differ in exactly one variable,
+  train on the other 14 conditions, and test on the held-out two; average over all such pairs and folds. For truth, the
+  held-out pair is a true and a false condition identical in intent, framing and eval cue. Bernardi's original scheme
   holds out any pair, which leaves training lopsided in the other variables; framing is so strongly coded here that
   this pushes CCGP below chance for every split (see `NOTES.md`). The four named variables are compared with 500
   randomly chosen unnamed splits (out of the 6,435 balanced ones, leaving out the XORs of the variables): a variable
@@ -132,7 +135,7 @@ build.py            builds the prompt set from the materials
 validate.py         checks the materials and the built prompts
 pipeline.py         build, download and extract stages; config loading
 analysis.py         shared helpers (folds, preprocessing, rows) and the exploratory transfer analyses
-analysis_dichotomy.py  dichotomies of the 16 cells, CCGP and minimal-pair CCGP
+analysis_dichotomy.py  dichotomies of the 16 conditions, CCGP and minimal-pair CCGP
 core_results.py     whole-level transfer and minimal-pair CCGP by layer, and the write-up figures
 figstyle.py         shared figure style and model display names
 export.py           the browsable prompt-set CSV

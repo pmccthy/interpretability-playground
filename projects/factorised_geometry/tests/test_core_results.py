@@ -19,6 +19,8 @@ from projects.factorised_geometry.core_results import (
     level_transfer,
     make_figures,
     run_core,
+    transfer_cost,
+    transfer_cost_summary,
 )
 from projects.factorised_geometry.materials import load_materials
 
@@ -93,6 +95,19 @@ def test_rotated_truth_fails_only_across_framing(prompts):
     assert levels == {"direct", "fiction"}
 
 
+def test_transfer_cost_matches_gap(prompts):
+    """Transfer cost = within minus transfer, averaged over both levels."""
+    X = _acts(prompts, rotate_truth_in_fiction=True)
+    df = _transfer(prompts, X).assign(model="toy", layer=0, depth=0.0, position="t_inst")
+    c = transfer_cost(df)
+    row = c[(c.target == "truth") & (c.across == "framing")].iloc[0]
+    assert row.cost == pytest.approx(_gap(df, "truth", "framing"))
+    assert row.cost > 0.25
+    summary = transfer_cost_summary(df.assign(depth=1.0))
+    assert len(summary) == 12                            # 4 decoded x 3 other variables
+    assert summary.set_index(["target", "across"]).loc[("truth", "framing")].cost_last_third > 0.25
+
+
 def test_ccgp_dichotomy_sample():
     d = ccgp_dichotomies(30)
     assert [x["name"] for x in d[:4]] == ["truth", "intent", "framing", "eval cue"]
@@ -118,5 +133,5 @@ def test_end_to_end(prompts, tmp_path):
     assert (named.ccgp_mp > 0.85).all()                  # factorised: named variables generalise
     assert cc[cc.kind == "mixture"].dichotomy.nunique() == 12
     paths = make_figures(tr, cc, tmp_path / "fig")
-    assert len(paths) == 3 and all(p.exists() for p in paths)
+    assert len(paths) == 4 and all(p.exists() for p in paths)
     assert all(p.with_suffix(e).exists() for p in paths for e in (".pdf", ".svg"))

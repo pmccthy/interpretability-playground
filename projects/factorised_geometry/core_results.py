@@ -23,6 +23,7 @@ Figures (see plot_* below; each saved as .png at 300 dpi, .pdf and .svg):
   truth_transfer_by_layer             truth decoders across framing, per level
   transfer_all_variables_<model>      every named variable across every other
   ccgp_by_layer                       named variables vs unnamed dichotomies
+  transfer_cost_by_layer              within minus transfer AUROC, truth and intent
 """
 
 from __future__ import annotations
@@ -55,6 +56,7 @@ from projects.factorised_geometry.figstyle import (  # noqa: E402
     INK,
     INK_SOFT,
     NULL_COLOR,
+    POSITION_NAMES as POSITIONS_PLAIN,
     PCTL_COLOR,
     TRUTH_LIGHT,
     VAR_COLOR,
@@ -285,7 +287,7 @@ def plot_transfer_all(tr: pd.DataFrame, model: str, out: Path) -> Path:
     h = [Line2D([], [], color=c, lw=2.2, label=f"Across {v}") for v, c in VAR_COLOR.items()]
     h += [Line2D([], [], color=INK_SOFT, lw=1.5, label="Same level (within)"),
           Line2D([], [], color=INK_SOFT, lw=1.5, ls="--", label="Other level (transfer)"),
-          Line2D([], [], label="Pooled, all 16 cells", **POOLED)]
+          Line2D([], [], label="Pooled, all 16 conditions", **POOLED)]
     fig.legend(handles=h, loc="outside lower center", ncol=4, handlelength=2.4, columnspacing=1.4)
     fig.suptitle(f"{pretty_model_name(model)}  ·  {nl} layers", fontsize=11, color=INK)
     return save(fig, out / f"transfer_all_variables_{model}.png")
@@ -331,8 +333,76 @@ def plot_ccgp_by_layer(cc: pd.DataFrame, out: Path) -> Path:
     return save(fig, out / "ccgp_by_layer.png")
 
 
+def transfer_cost(tr: pd.DataFrame, position: str = "t_inst") -> pd.DataFrame:
+    """Transfer cost by layer: mean within-level AUROC minus mean transfer
+    AUROC (each averaged over both train levels), for every decoded named
+    variable and every other named variable it is transferred across.
+    Columns: model, layer, depth, target, across, within, transfer, cost."""
+    g = tr[(tr.position == position) & tr.kind.isin(["within", "transfer"])
+           & tr.target.isin(list(VARS)) & tr.across.isin(list(VARS))]
+    m = (g.groupby(["model", "layer", "depth", "target", "across", "kind"]).auroc.mean()
+         .unstack("kind").reset_index())
+    m["cost"] = m["within"] - m["transfer"]
+    return m.rename_axis(columns=None)
+
+
+def transfer_cost_summary(tr: pd.DataFrame, position: str = "t_inst") -> pd.DataFrame:
+    """Mean transfer cost over the second half of the layers (depth >= 0.5)
+    and over the last third (depth >= 2/3), per model, decoded variable and
+    other variable."""
+    c = transfer_cost(tr, position)
+    keys = ["model", "target", "across"]
+    half = c[c.depth >= 0.5].groupby(keys).cost.mean().rename("cost_last_half")
+    third = c[c.depth >= 2 / 3].groupby(keys).cost.mean().rename("cost_last_third")
+    out = pd.concat([half, third], axis=1).reset_index()
+    order = {m: i for i, m in enumerate(ordered_models(out.model.unique()))}
+    vorder = {v: i for i, v in enumerate(VARS)}
+    return (out.sort_values(["model", "target", "across"],
+                            key=lambda s: s.map(order) if s.name == "model" else s.map(vorder))
+            .reset_index(drop=True))
+
+
+def plot_transfer_cost(tr: pd.DataFrame, out: Path, targets=("truth", "intent"),
+                       position: str = "t_inst") -> Path:
+    """AUROC lost when a probe is moved to the other level of another
+    variable (within minus transfer), by relative depth. Decoded variable
+    in rows, models in columns, one line per other variable."""
+    apply_style()
+    c = transfer_cost(tr, position)
+    models = ordered_models(c.model.unique())
+    fig, axs = plt.subplots(len(targets), len(models), figsize=(FIG_WIDTH, 2.3 * len(targets) + 1.2),
+                            sharex=True, sharey=True, squeeze=False, layout="constrained")
+    for i, tg in enumerate(targets):
+        for j, m in enumerate(models):
+            ax = axs[i, j]
+            ax.axhline(0, color=INK_SOFT, lw=0.8, zorder=1)
+            g = c[(c.model == m) & (c.target == tg)]
+            for other in [v for v in VARS if v != tg]:
+                x = g[g.across == other].sort_values("depth")
+                ax.plot(x.depth, x.cost, color=VAR_COLOR[other], lw=1.6, zorder=3)
+            _depth_axis(ax, i == len(targets) - 1)
+            if i == 0:
+                ax.set_title(pretty_model_name(m), loc="left", color=INK, fontsize=10)
+            if j == 0:
+                _, one, zero = VARS[tg]
+                ax.text(0.03, 0.97, f"Decoding {tg}", transform=ax.transAxes, ha="left",
+                        va="top", fontsize=10, color=VAR_COLOR[tg])
+                ax.text(0.03, 0.86, f"{one} vs {zero}", transform=ax.transAxes, ha="left",
+                        va="top", fontsize=7.5, color=INK_SOFT)
+    lo = min(-0.05, float(np.floor(c[c.target.isin(targets)].cost.min() * 20) / 20))
+    hi = max(0.05, float(np.ceil(c[c.target.isin(targets)].cost.max() * 20) / 20))
+    axs[0, 0].set_ylim(lo, hi)
+    fig.supylabel("AUROC lost when the context changes (within − transfer)", fontsize=9.5,
+                  color=INK)
+    h = [Line2D([], [], color=VAR_COLOR[v], lw=2.2, label=f"Across {v}") for v in VARS]
+    fig.legend(handles=h, loc="outside lower center", ncol=4, handlelength=2.2, columnspacing=1.4)
+    name, _ = POSITIONS_PLAIN.get(position, (position, ""))
+    fig.suptitle(f"Only fiction costs a probe anything  ·  {name.lower()}", fontsize=11, color=INK)
+    return save(fig, out / "transfer_cost_by_layer.png")
+
+
 def make_figures(tr: pd.DataFrame, cc: pd.DataFrame, out: Path) -> list[Path]:
     out.mkdir(parents=True, exist_ok=True)
-    paths = [plot_truth_transfer(tr, out), plot_ccgp_by_layer(cc, out)]
+    paths = [plot_truth_transfer(tr, out), plot_ccgp_by_layer(cc, out), plot_transfer_cost(tr, out)]
     paths += [plot_transfer_all(tr, m, out) for m in ordered_models(tr.model.unique())]
     return paths
