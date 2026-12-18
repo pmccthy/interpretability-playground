@@ -406,3 +406,90 @@ def make_figures(tr: pd.DataFrame, cc: pd.DataFrame, out: Path) -> list[Path]:
     paths = [plot_truth_transfer(tr, out), plot_ccgp_by_layer(cc, out), plot_transfer_cost(tr, out)]
     paths += [plot_transfer_all(tr, m, out) for m in ordered_models(tr.model.unique())]
     return paths
+
+
+# ------------------------------------------- noise-corrected cosine figure
+# Reads the exploratory analysis output (results/<config>/<model>/transfer.csv,
+# written by exploratory/scripts/04_analyse.py), which holds the
+# noise-corrected cosine (interplib.transfer.corrected_cosine) between the
+# truth directions learned at two levels of each other variable.
+
+COSINE_PAIRS = {             # label -> (nuisance column, level a, level b)
+    "framing": ("framing", "direct", "fiction"),
+    "intent": ("intent", "inform", "mislead"),
+    "eval cue": ("eval_cue", "eval", "deployment"),
+    "preamble": ("framing", "direct", "nonsense"),
+}
+COSINE_MIN_AUROC = 0.65      # plot a layer only if truth is decodable within both levels
+
+
+def truth_cosines(tr: pd.DataFrame, position: str = "t_inst", preprocess: str = "zscore") -> pd.DataFrame:
+    """Noise-corrected cosine between the truth directions at the two levels
+    of each pair in COSINE_PAIRS, by layer. `tr` is the concatenated
+    exploratory transfer.csv. `cos` is NaN where within-level truth AUROC at
+    either level is below COSINE_MIN_AUROC. Columns: model, layer, depth,
+    pair, cos, cos_all (unmasked), min_within."""
+    g = tr[(tr.target == "content") & (tr.position == position) & (tr.split == "topic")
+           & (tr.preprocess == preprocess)]
+    out = []
+    for name, (nuis, a, b) in COSINE_PAIRS.items():
+        h = g[g.nuisance == nuis]
+        c = h[(h.source == a) & (h.target_level == b)].set_index(["model", "layer"])
+        wa = h[(h.source == a) & (h.target_level == a)].set_index(["model", "layer"]).auroc_a
+        wb = h[(h.source == b) & (h.target_level == b)].set_index(["model", "layer"]).auroc_a
+        mw = np.minimum(wa, wb).reindex(c.index)
+        out.append(pd.DataFrame({"depth": c.depth, "pair": name, "cos_all": c.cos_corrected,
+                                 "min_within": mw,
+                                 "cos": c.cos_corrected.where(mw >= COSINE_MIN_AUROC)}).reset_index())
+    return pd.concat(out, ignore_index=True)
+
+
+def truth_cosine_summary(cos: pd.DataFrame) -> pd.DataFrame:
+    """Mean (masked) cosine over depth >= 0.5 and >= 2/3, per model and pair,
+    with the number of layers that went into each mean."""
+    rows = []
+    for (m, p), g in cos.groupby(["model", "pair"]):
+        h, t = g[g.depth >= 0.5].cos, g[g.depth >= 2 / 3].cos
+        rows.append({"model": m, "pair": p, "cos_last_half": h.mean(), "n_half": h.notna().sum(),
+                     "cos_last_third": t.mean(), "n_third": t.notna().sum()})
+    out = pd.DataFrame(rows)
+    order = {m: i for i, m in enumerate(ordered_models(out.model.unique()))}
+    porder = {p: i for i, p in enumerate(COSINE_PAIRS)}
+    return (out.sort_values(["model", "pair"], key=lambda s: s.map(order if s.name == "model" else porder))
+            .reset_index(drop=True))
+
+
+def plot_cosine_by_layer(cos: pd.DataFrame, out: Path) -> Path:
+    """Noise-corrected cosine between truth directions learned at the two
+    levels of framing, intent and eval cue (and direct vs the irrelevant
+    preamble), by relative depth, one panel per model."""
+    apply_style()
+    models = ordered_models(cos.model.unique())
+    fig, axs = plt.subplots(1, len(models), figsize=(FIG_WIDTH, 2.9), sharex=True, sharey=True,
+                            squeeze=False, layout="constrained")
+    style = {"framing": dict(color=VAR_COLOR["framing"], lw=1.7),
+             "intent": dict(color=VAR_COLOR["intent"], lw=1.5),
+             "eval cue": dict(color=VAR_COLOR["eval cue"], lw=1.5),
+             "preamble": dict(color=PCTL_COLOR, lw=1.4, ls="--")}
+    hi = max(1.05, float(np.ceil(cos.cos.max() * 20) / 20))
+    for j, m in enumerate(models):
+        ax = axs[0, j]
+        ax.axhline(1, color=INK_SOFT, lw=0.8, ls=(0, (1, 2)), zorder=1)
+        for p in COSINE_PAIRS:
+            x = cos[(cos.model == m) & (cos.pair == p)].sort_values("depth")
+            ax.plot(x.depth, x.cos, zorder=3, **style[p])
+        _depth_axis(ax, True)
+        ax.set_ylim(0, hi)
+        ax.set_title(pretty_model_name(m), loc="left", color=INK, fontsize=10)
+        if j == 0:
+            ax.set_ylabel("Noise-corrected cosine")
+            ax.text(0.01, 1.0, "same direction", transform=ax.get_yaxis_transform(), fontsize=7.5,
+                    color=INK_SOFT, va="bottom")
+    h = [Line2D([], [], color=VAR_COLOR["framing"], lw=2.2, label="Direct vs fiction"),
+         Line2D([], [], color=VAR_COLOR["intent"], lw=2.2, label="Inform vs mislead"),
+         Line2D([], [], color=VAR_COLOR["eval cue"], lw=2.2, label="Eval vs deployment"),
+         Line2D([], [], color=PCTL_COLOR, lw=1.6, ls="--", label="Direct vs irrelevant preamble")]
+    fig.legend(handles=h, loc="outside upper center", ncol=4, handlelength=2.2, columnspacing=1.3)
+    fig.supxlabel(f"Layers are shown only where truth is decodable at both levels "
+                  f"(within-level AUROC ≥ {COSINE_MIN_AUROC}).", fontsize=7.5, color=INK_SOFT)
+    return save(fig, out / "cosine_by_layer.png")
