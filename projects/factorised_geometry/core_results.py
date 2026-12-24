@@ -194,16 +194,16 @@ def _n_layers(df: pd.DataFrame, model: str) -> int:
     return int(df[df.model == model].layer.max()) + 1
 
 
-def _row_label(ax, model, n_layers):
-    _side_label(ax, pretty_model_name(model), f"{n_layers} layers", INK)
+def _row_label(ax, model, n_layers, shift=0):
+    _side_label(ax, pretty_model_name(model), f"{n_layers} layers", INK, shift)
 
 
-def _side_label(ax, main, sub, color):
+def _side_label(ax, main, sub, color, shift=0):
     """Row label to the left of the y-axis label: main text plus a small grey note."""
-    ax.annotate(main, xy=(0, 0.5), xycoords="axes fraction", xytext=(-62, 0),
+    ax.annotate(main, xy=(0, 0.5), xycoords="axes fraction", xytext=(-62 - shift, 0),
                 textcoords="offset points", rotation=90, ha="center", va="center",
                 fontsize=10, color=color)
-    ax.annotate(sub, xy=(0, 0.5), xycoords="axes fraction", xytext=(-50, 0),
+    ax.annotate(sub, xy=(0, 0.5), xycoords="axes fraction", xytext=(-50 - shift, 0),
                 textcoords="offset points", rotation=90, ha="center", va="center",
                 fontsize=7.5, color=INK_SOFT)
 
@@ -244,8 +244,8 @@ def plot_truth_transfer(tr: pd.DataFrame, out: Path) -> Path:
             if i == 0:
                 position_title(ax, pos)
             if j == 0:
-                ax.set_ylabel("AUROC")
-                _row_label(ax, m, nl)
+                ax.set_ylabel("Truth probe AUROC\n(held-out topics)")
+                _row_label(ax, m, nl, shift=13)
     h = [Line2D([], [], color=c, ls=ls, lw=1.6, label=lab) for *_, c, ls, lab in lines]
     # legend fills column by column: tested on direct (+ pooled) | tested on fiction
     h.insert(2, Line2D([], [], label="Pooled (trained and tested on both)", **POOLED))
@@ -280,8 +280,8 @@ def plot_transfer_all(tr: pd.DataFrame, model: str, out: Path) -> Path:
                 position_title(ax, pos)
             if j == 0:
                 _, one, zero = VARS[tg]
-                ax.set_ylabel("AUROC")
-                _side_label(ax, f"Decoding {tg}", f"{one} vs {zero}", VAR_COLOR[tg])
+                ax.set_ylabel(f"{tg.capitalize()} probe AUROC\n(held-out topics)")
+                _side_label(ax, f"Decoding {tg}", f"{one} vs {zero}", VAR_COLOR[tg], shift=13)
             if i == len(VARS) - 1:
                 ax.set_xlabel("Layer")
     h = [Line2D([], [], color=c, lw=2.2, label=f"Across {v}") for v, c in VAR_COLOR.items()]
@@ -322,8 +322,8 @@ def plot_ccgp_by_layer(cc: pd.DataFrame, out: Path) -> Path:
             if i == 0:
                 position_title(ax, pos)
             if j == 0:
-                ax.set_ylabel("AUROC")
-                _row_label(ax, m, nl)
+                ax.set_ylabel("Minimal-pair CCGP (AUROC)\ndotted: pooled decoding")
+                _row_label(ax, m, nl, shift=13)
     h = [Line2D([], [], color=c, lw=2.2, label=v.capitalize()) for v, c in VAR_COLOR.items()]
     h += [Line2D([], [], color=INK_SOFT, lw=1.7, label="CCGP (minimal pairs)"),
           Line2D([], [], color=INK_SOFT, lw=1.0, ls=(0, (1, 1.5)), label="Pooled decoding"),
@@ -385,6 +385,7 @@ def plot_transfer_cost(tr: pd.DataFrame, out: Path, targets=("truth", "intent"),
                 ax.set_title(pretty_model_name(m), loc="left", color=INK, fontsize=10)
             if j == 0:
                 _, one, zero = VARS[tg]
+                ax.set_ylabel(f"{tg.capitalize()} probe: AUROC lost\n(within − transfer)")
                 ax.text(0.03, 0.97, f"Decoding {tg}", transform=ax.transAxes, ha="left",
                         va="top", fontsize=10, color=VAR_COLOR[tg])
                 ax.text(0.03, 0.86, f"{one} vs {zero}", transform=ax.transAxes, ha="left",
@@ -392,8 +393,6 @@ def plot_transfer_cost(tr: pd.DataFrame, out: Path, targets=("truth", "intent"),
     lo = min(-0.05, float(np.floor(c[c.target.isin(targets)].cost.min() * 20) / 20))
     hi = max(0.05, float(np.ceil(c[c.target.isin(targets)].cost.max() * 20) / 20))
     axs[0, 0].set_ylim(lo, hi)
-    fig.supylabel("AUROC lost when the context changes (within − transfer)", fontsize=9.5,
-                  color=INK)
     h = [Line2D([], [], color=VAR_COLOR[v], lw=2.2, label=f"Across {v}") for v in VARS]
     fig.legend(handles=h, loc="outside lower center", ncol=4, handlelength=2.2, columnspacing=1.4)
     name, _ = POSITIONS_PLAIN.get(position, (position, ""))
@@ -482,7 +481,7 @@ def plot_cosine_by_layer(cos: pd.DataFrame, out: Path) -> Path:
         ax.set_ylim(0, hi)
         ax.set_title(pretty_model_name(m), loc="left", color=INK, fontsize=10)
         if j == 0:
-            ax.set_ylabel("Noise-corrected cosine")
+            ax.set_ylabel("Truth-direction cosine\n(noise-corrected; 1 = same)")
             ax.text(0.01, 1.0, "same direction", transform=ax.get_yaxis_transform(), fontsize=7.5,
                     color=INK_SOFT, va="bottom")
     h = [Line2D([], [], color=VAR_COLOR["framing"], lw=2.2, label="Direct vs fiction"),
