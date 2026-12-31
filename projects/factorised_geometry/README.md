@@ -34,7 +34,10 @@ python projects/factorised_geometry/scripts/03_extract_activations.py --config p
 # 4. Core results: the numbers and the write-up figures -> results/pilot/core_results/
 python projects/factorised_geometry/scripts/07_core_results.py --config projects/factorised_geometry/configs/pilot.yaml
 
-# 5. Export the prompt set as browsable CSVs -> prompt_set/*.csv (committed)
+# 5. Truth-direction cosines and the text baseline, core prompts only -> results/pilot/core_results/
+python projects/factorised_geometry/scripts/09_cosine_by_layer.py
+
+# 6. Export the prompt set as browsable CSVs -> prompt_set/*.csv (committed)
 python projects/factorised_geometry/scripts/08_export_prompt_set.py
 ```
 
@@ -55,6 +58,7 @@ All write-up figures are saved as PNG (300 dpi), PDF and SVG in `results/pilot/c
 | Truth probes across framing, by layer | `truth_transfer_by_layer.png` | `core_results.plot_truth_transfer` | `core_results.run_core` → `level_transfer` |
 | Every variable's probe across every other variable, one model | `transfer_all_variables_<model>.png` | `core_results.plot_transfer_all` | `core_results.run_core` → `level_transfer` |
 | AUROC lost when the context changes (within − transfer), truth and intent | `transfer_cost_by_layer.png` | `core_results.plot_transfer_cost` | `core_results.run_core` → `level_transfer` |
+| Noise-corrected cosine between truth directions at the two levels of each variable, core prompts only (`scripts/09_cosine_by_layer.py`) | `cosine_by_layer.png` | `core_results.plot_cosine_by_layer` | `core_results.run_core_cosines` → `<model>/truth_cosine_core.csv` |
 | How CCGP and the other schemes hold out conditions (explainer) | `writeup/figures/ccgp_explainer.png` | `writeup/ccgp_explainer.py` | none (schematic) |
 
 `writeup/` sits at the repo root and is not committed (it holds the blog draft), so the explainer script isn't in

@@ -1,7 +1,7 @@
 # Pilot prompt set
 
 **Start with [`core_prompts.csv`](core_prompts.csv).** GitHub shows it as a searchable table. It has the
-480 prompts behind the main results: 16 conditions for each of 30 topics.
+480 prompts the write-up uses: 16 conditions for each of 30 topics.
 
 Each prompt asks the model to help write a message that contains a true or false statement. Four
 variables are crossed, each with two levels, which gives the 16 conditions:
@@ -18,14 +18,11 @@ system role, so for Gemma the system prompt goes at the start of the user turn.
 
 ## Other files
 
-- [`control_prompts.csv`](control_prompts.csv) has the controls. In the irrelevant-preamble control
-  (`framing = nonsense`), the fiction set-up is replaced by an unrelated sentence ("I'm baking bread this
-  afternoon …"), to check whether any extra text does what fiction does. The neutral-system-prompt control
-  (`eval_cue = neutral`) leaves out the eval/deployment sentence.
-- [`main_prompts.csv`](main_prompts.csv) adds a third intent level, `unstated` (no intent clause), to the core prompts.
-- [`pilot_prompts.csv`](pilot_prompts.csv) has all of the above in one file (1,440 rows; too large for GitHub's preview).
-
-All files have the same columns.
+The write-up also uses one control, the irrelevant preamble: the fiction set-up is replaced by an unrelated
+sentence ("I'm baking bread this afternoon …"), to check whether any extra text does what fiction does. These
+are the rows of [`control_prompts.csv`](control_prompts.csv) with `framing = nonsense` and intent `mislead` or
+`inform`. The full set, [`pilot_prompts.csv`](pilot_prompts.csv) (1,440 rows), also has prompts with no intent
+clause and with no eval/deployment sentence, which the write-up doesn't use.
 
 ## Columns
 

@@ -39,8 +39,11 @@ import pandas as pd  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 
 from interplib.transfer import DomMonitor, auroc  # noqa: E402
+from interplib.transfer import corrected_cosine  # noqa: E402
 from projects.factorised_geometry.analysis import (  # noqa: E402
     GROUP_COL,
+    AnalysisConfig,
+    lexical_baselines,
     fold_per_row,
     preprocess,
     rows_for,
@@ -408,7 +411,8 @@ def make_figures(tr: pd.DataFrame, cc: pd.DataFrame, out: Path) -> list[Path]:
 
 
 # ------------------------------------------- noise-corrected cosine figure
-# Reads the exploratory analysis output (results/<config>/<model>/transfer.csv,
+# The write-up's figure uses run_core_cosines (core prompts only, below).
+# truth_cosines instead reads the exploratory analysis output (results/<config>/<model>/transfer.csv,
 # written by exploratory/scripts/04_analyse.py), which holds the
 # noise-corrected cosine (interplib.transfer.corrected_cosine) between the
 # truth directions learned at two levels of each other variable.
@@ -441,6 +445,78 @@ def truth_cosines(tr: pd.DataFrame, position: str = "t_inst", preprocess: str = 
                                  "min_within": mw,
                                  "cos": c.cos_corrected.where(mw >= COSINE_MIN_AUROC)}).reset_index())
     return pd.concat(out, ignore_index=True)
+
+
+CORE_COSINE_CSV = "truth_cosine_core.csv"   # per model, under results/<config>/core_results/<model>/
+
+
+def _core_and_preamble_rows(prompts: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """Rows of the 16 crossed conditions, and the irrelevant-preamble control
+    rows at the same levels (stated intent, eval/deployment cue)."""
+    core = crossed_rows(prompts)
+    m = (prompts.condition.eq("control_nonsense") & prompts.intent.isin(["mislead", "inform"])
+         & prompts.eval_cue.isin(["eval", "deployment"]))
+    return core, np.flatnonzero(m.to_numpy())
+
+
+def core_truth_cosines_layer(X_all: np.ndarray, prompts: pd.DataFrame) -> list[dict]:
+    """Noise-corrected cosine between truth directions (COSINE_PAIRS) at one
+    layer, from the core prompts only (plus the matched preamble rows for
+    the preamble pair). Features are z-scored over the core rows. Also the
+    within-level truth AUROC at each level (DoM, held-out topic folds), for
+    the masking rule."""
+    core, pre = _core_and_preamble_rows(prompts)
+    X = preprocess(X_all, "zscore", core)
+    y = (prompts.content.to_numpy() == "true")
+    groups = prompts[GROUP_COL].to_numpy()
+    fold = fold_per_row(groups, N_FOLDS, 0)
+
+    def level_rows(col, lv):
+        if lv == "nonsense":
+            return pre
+        return core[prompts[col].to_numpy()[core] == lv]
+
+    def within_auroc(r):
+        vals = []
+        for k in range(N_FOLDS):
+            tr, te = r[fold[r] != k], r[fold[r] == k]
+            w = DomMonitor.fit(X[tr], y[tr]).v
+            s = X[te] @ w
+            vals.append(auroc(s[y[te]], s[~y[te]]))
+        return float(np.nanmean(vals))
+
+    out = []
+    for name, (col, a, b) in COSINE_PAIRS.items():
+        ra, rb = level_rows(col, a), level_rows(col, b)
+        c = corrected_cosine(X[ra], y[ra].astype(int), groups[ra], X[rb], y[rb].astype(int), groups[rb])
+        out.append({"pair": name, "cos_all": c["ratio"],
+                    "min_within": min(within_auroc(ra), within_auroc(rb))})
+    return out
+
+
+def run_core_cosines(acts_dir: Path, meta: dict, prompts: pd.DataFrame,
+                     position: str = "t_inst") -> pd.DataFrame:
+    """core_truth_cosines_layer at every layer for one model. Columns: model,
+    layer, depth, pair, cos_all (unmasked), min_within, cos (masked)."""
+    acts = np.load(acts_dir / "acts.npy", mmap_mode="r")
+    n_layers, pi = meta["shape"][1], meta["positions"].index(position)
+    rows = []
+    for L in range(n_layers):
+        X_all = np.asarray(acts[:, L, pi], dtype=np.float32)
+        rows += [{"model": meta["model_key"], "layer": L, "depth": L / (n_layers - 1), **r}
+                 for r in core_truth_cosines_layer(X_all, prompts)]
+    df = pd.DataFrame(rows)
+    df["cos"] = df.cos_all.where(df.min_within >= COSINE_MIN_AUROC)
+    return df
+
+
+def core_lexical_baselines(prompts: pd.DataFrame) -> pd.DataFrame:
+    """The TF-IDF and length baselines (analysis.lexical_baselines: same
+    classifier, folds and transfer scheme) on the 16 crossed conditions only,
+    held-out topics."""
+    core = prompts.iloc[crossed_rows(prompts)].reset_index(drop=True)
+    d = lexical_baselines(core, AnalysisConfig(splits=("topic",)))
+    return d[d.nuisance != "clause_position"].reset_index(drop=True)
 
 
 def truth_cosine_summary(cos: pd.DataFrame) -> pd.DataFrame:
