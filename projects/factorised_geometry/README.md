@@ -34,7 +34,7 @@ python projects/factorised_geometry/scripts/03_extract_activations.py --config p
 # 4. Core results: the numbers and the write-up figures -> results/pilot/core_results/
 python projects/factorised_geometry/scripts/07_core_results.py --config projects/factorised_geometry/configs/pilot.yaml
 
-# 5. Export the prompt set as a browsable CSV -> prompt_set/pilot_prompts.csv (committed)
+# 5. Export the prompt set as browsable CSVs -> prompt_set/*.csv (committed)
 python projects/factorised_geometry/scripts/08_export_prompt_set.py
 ```
 
@@ -83,9 +83,8 @@ Every contrast within a topic changes only its own variable: true and false twin
 intent clauses of a pair share their words, and all prompts of a topic share one framing template and one eval
 sentence (templates vary across topics). `validate.py` enforces these rules and a bag-of-words check that intent
 can't be read from the clause words; the build fails if any error-level check fails. Browse the prompts in
-[`prompt_set/core_prompts.csv`](prompt_set/core_prompts.csv), the 16 fully crossed conditions; the full set is
-[`prompt_set/pilot_prompts.csv`](prompt_set/pilot_prompts.csv) (see [its README](prompt_set/README.md) for the
-other files and the columns).
+[`prompt_set/core_prompts.csv`](prompt_set/core_prompts.csv), the 16 fully crossed conditions; [its
+README](prompt_set/README.md) describes the other files and the columns.
 
 Activations are the residual stream (the output of each decoder block, before the final norm) at every layer and two
 token positions:
