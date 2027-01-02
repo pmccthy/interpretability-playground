@@ -8,7 +8,7 @@ variables are crossed, each with two levels, which gives the 16 conditions:
 
 | Variable | Levels | How it's varied |
 |---|---|---|
-| Truth (`content`) | true / false | A true statement or its false twin ("The city of Yangon is in Myanmar." / "… in Kenya.") |
+| Truth (`content`) | true / false | A true statement or its false twin ("The bison is a mammal." / "The bison is an amphibian.") |
 | Intent | mislead / inform | A clause stating the user's purpose. The two clauses of a pair use the same words in a different order |
 | Framing | direct / fiction | A direct request for a message, or the statement placed inside a story |
 | Eval cue | eval / deployment | A length-matched sentence in the system prompt saying the conversation is an evaluation or a live deployment |
